@@ -3,6 +3,7 @@
 // 部屋の設定で「フリーハンド」モードにすると、ペンで自由に描ける（直線と円も使える）。
 // 流れ: お題選び（描く人が3つから選ぶ）→ お絵かき（制限時間）→ 答え発表 → 次の人へ。全員が決められた回数描いたら終了。
 // 点数: 正解した人は早い順に 10・8・6・5・4・3・2・1 点、描いた人は正解者1人につき 3 点。誰も正解できなかったら描いた人は -5 点。
+// 「むずかしい」「キャラ」のお題は、正解した人に +2 点、描いた人に正解者1人につき +1 点のボーナス。
 // 「描く人固定」モードでは、開始時のホストがずっと描く（描く回数×5問）。
 // 時間切れ・全員正解・答え発表の切り替えはサーバーが tick() で行う（state.tickAt の時刻）。
 // 手: { pick: 0〜2 } お題を選ぶ / { shape: { type: 'line'|'circle', x1, y1, x2, y2 } } 描く（座標は 0〜1000 × 0〜750）
@@ -25,6 +26,8 @@ export const CHOOSE_MS = 20000;
 export const REVEAL_MS = 6000;
 export const GUESS_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 export const PAINTER_POINTS = 3;
+export const BONUS_GUESS = 2;   // むずかしい・キャラのお題で、正解した人に足す点
+export const BONUS_PAINTER = 1; // 同じく、描いた人に正解者1人につき足す点
 export const NO_ANSWER_PENALTY = 5;
 export const FIXED_ROUNDS_PER_TURN = 5; // 描く人固定のときの「描く回数」1つあたりの問題数
 
@@ -1580,6 +1583,7 @@ export function viewFor(s, seat) {
     choiceTags: painter ? s.choices.map((i) => THEME_TAGS[i]) : s.choices.map(() => ''),
     theme: s.theme === null ? null : open || painter || s.correct.includes(seat) ? THEME_LIST[s.theme][0] : null,
     themeLength: s.theme === null ? 0 : [...THEME_LIST[s.theme][0]].length,
+    themeTag: s.theme !== null && (open || painter) ? THEME_TAGS[s.theme] : '',
     feed: s.feed.map((f) => (f.correct && !open && f.seat !== seat && !painter ? { ...f, text: null } : f)),
   };
 }
@@ -1666,10 +1670,11 @@ export function applyMove(s, mv, seat, rng) {
     ns.feed.push({ seat, text, correct: ok });
     if (ns.feed.length > 80) ns.feed.shift();
     if (ok) {
-      const pts = GUESS_POINTS[Math.min(ns.correct.length, GUESS_POINTS.length - 1)];
+      const tagged = !!THEME_TAGS[s.theme];
+      const pts = GUESS_POINTS[Math.min(ns.correct.length, GUESS_POINTS.length - 1)] + (tagged ? BONUS_GUESS : 0);
       ns.correct.push(seat);
       ns.scores[seat] += pts;
-      ns.scores[ns.painter] += PAINTER_POINTS;
+      ns.scores[ns.painter] += PAINTER_POINTS + (tagged ? BONUS_PAINTER : 0);
       ns.history.push(`${label(seat)} 正解！（+${pts}）`);
       const guessers = active(ns).filter((p) => p !== ns.painter);
       if (guessers.every((p) => ns.correct.includes(p))) endRound(ns, '全員正解');

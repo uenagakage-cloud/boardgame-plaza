@@ -2506,7 +2506,7 @@ function renderPaint(el, v) {
       s.choices.forEach((c, i) => {
         const b = h('button', 'btn primary', c);
         const tag = s.choiceTags && s.choiceTags[i];
-        if (tag) b.append(h('span', 'pt-tag ' + tag, paint.TAG_NAMES[tag]));
+        if (tag) b.append(h('span', 'pt-tag ' + tag, `${paint.TAG_NAMES[tag]} 点数アップ`));
         b.onclick = () => send({ type: 'move', move: { pick: i } });
         pt.choose.append(b);
       });
@@ -2519,6 +2519,7 @@ function renderPaint(el, v) {
   pt.reveal.hidden = s.phase !== 'reveal';
   if (s.phase === 'reveal') {
     pt.reveal.replaceChildren(h('div', null, `答え：${s.theme}`));
+    if (s.themeTag && s.correct.length) pt.reveal.append(h('div', 'pt-bonus', `${paint.TAG_NAMES[s.themeTag]}ボーナス！ 正解 +${paint.BONUS_GUESS}点・描いた人 +${paint.BONUS_PAINTER}点`));
     if (s.penalty) pt.reveal.append(h('div', 'pt-penalty', `誰もわからず… ${name(s.painter)} さん -${s.penalty}点`));
   }
 

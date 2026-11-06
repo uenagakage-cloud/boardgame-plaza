@@ -820,6 +820,7 @@ test('paint: お題選び→描く（直線と円だけ）→正解で点数', (
   assert.ok(v1.choices.every((c) => c === '？'), '描く人以外にはお題候補が見えない');
   assert.throws(() => paint.applyMove(s, { pick: 0 }, 1), /選べません/);
   s = paint.applyMove(s, { pick: 1 }, 0);
+  s = { ...s, theme: paint.THEME_TAGS.indexOf('') }; // ふつうのお題で試す
   assert.equal(s.phase, 'draw');
   assert.equal(paint.viewFor(s, 1).theme, null, '答える人にはお題が見えない');
   assert.equal(paint.viewFor(s, 0).theme, ptAnswer(s));
@@ -840,6 +841,21 @@ test('paint: お題選び→描く（直線と円だけ）→正解で点数', (
   assert.equal(s.scores[2], 8);
   assert.equal(s.phase, 'reveal', '全員正解で答え発表');
   assert.ok(s.tickAt > Date.now());
+});
+test('paint: むずかしい・キャラのお題は点数アップ', () => {
+  for (const tag of ['hard', 'chara']) {
+    let s = paint.applyMove(paint.init({ turns: 1, seconds: 60 }, 3), { pick: 0 }, 0);
+    s = { ...s, theme: paint.THEME_TAGS.indexOf(tag) };
+    assert.equal(paint.viewFor(s, 0).themeTag, tag, '描く人には分かる');
+    assert.equal(paint.viewFor(s, 1).themeTag, '', '答える人には答え発表まで分からない');
+    s = paint.applyMove(s, { guess: ptAnswer(s) }, 1);
+    assert.equal(s.scores[1], 12, '1番に正解 10+2');
+    assert.equal(s.scores[0], 4, '描いた人 3+1');
+    s = paint.applyMove(s, { guess: ptAnswer(s) }, 2);
+    assert.equal(s.scores[2], 10, '2番に正解 8+2');
+    assert.equal(s.scores[0], 8);
+    assert.equal(paint.viewFor(s, 1).themeTag, tag, '答え発表では分かる');
+  }
 });
 test('paint: 時間切れ・全ラウンドで終了', () => {
   let s = paint.init({ turns: 1 }, 2);
@@ -1153,6 +1169,7 @@ test('paint: 誰も正解できないと描いた人は -5点、履歴用の絵�
   s = paint.tick(s);
   assert.equal(s.painter, 1);
   s = paint.applyMove(s, { pick: 0 }, 1);
+  s = { ...s, theme: paint.THEME_TAGS.indexOf('') }; // ふつうのお題で試す
   s = paint.applyMove(s, { guess: ptAnswer(s) }, 2);
   s = paint.applyMove(s, { giveUp: true }, 1);
   assert.equal(s.penalty, 0);
