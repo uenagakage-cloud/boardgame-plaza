@@ -1113,6 +1113,8 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   position: absolute; inset: auto 0 18px 0; margin: 0 auto; width: fit-content; max-width: 90%;
   background: #f2c230; color: #3a2c00; font-size: 1.6rem; font-weight: 900; padding: 8px 22px; border-radius: 99px; box-shadow: var(--shadow);
 }
+.as-answer.dup { opacity: .55; }
+.as-dup { font-size: .75rem; font-weight: 800; color: #fff; background: #c0392b; border-radius: 99px; padding: 1px 8px; }
 .pt-bonus { font-size: .85rem; font-weight: 800; text-align: center; }
 .pt-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .pt-guess input { font-size: 1.05rem; padding: 10px 12px; }

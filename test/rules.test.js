@@ -1524,13 +1524,15 @@ test('asasore: 頭文字＋テーマのお題・一斉公開・投票で今日�
   assert.equal(s.phase, 'judge');
   assert.equal(s.groups.length, 2, '同じ答えはまとめる');
   assert.deepEqual(s.groups[0].by, [0, 1]);
-  assert.throws(() => asasore.applyMove(s, { vote: 1 }, 2), /自分だけ/, '自分だけの答えには投票できない');
-  assert.equal(asasore.applyMove(s, { vote: 0 }, 0).votes[0], 0, '被った答えなら自分の答えにも投票できる');
+  assert.ok(s.groups[0].dup, '被った答えは負け');
+  assert.match(s.history.at(-1), /答えが被った/);
+  assert.throws(() => asasore.applyMove(s, { vote: 1 }, 2), /自分の答え/, '自分の答えには投票できない');
+  assert.throws(() => asasore.applyMove(s, { vote: 0 }, 0), /被った答え/, '被った答えには投票できない');
+  assert.throws(() => asasore.applyMove(s, { vote: 0 }, 2), /被った答え/);
   s = asasore.applyMove(s, { vote: 1 }, 0);
   s = asasore.applyMove(s, { vote: 1 }, 1);
-  s = asasore.applyMove(s, { vote: 0 }, 2);
   assert.equal(asasore.viewFor(s, 2).votes[0], -1, '投票先は結果まで見えない');
-  for (const p of [0, 1, 2]) s = asasore.applyMove(s, { voteDone: true }, p);
+  for (const p of [0, 1, 2]) s = asasore.applyMove(s, { voteDone: true }, p); // P3 は投票できる答えがないので投票なしで「おわり」
   assert.equal(s.phase, 'reveal');
   assert.deepEqual(s.winners, [1]);
   assert.deepEqual(s.scores, [0, 0, 1], '「かまぼこ」が今日の正解');
@@ -1704,16 +1706,23 @@ test('hagetaka: 同じ数は打ち消し・プラスは大きい数・マイナ�
   assert.ok(hagetaka.viewFor(g, 0).history.length > 0, '終わったらログが見える');
   assert.deepEqual(hagetaka.viewFor(hagetaka.tick(hagetaka.applyMove(hagetaka.applyMove(hagetaka.init({}, 2), { play: 3 }, 0), { play: 5 }, 1)), 0).history, [], '途中はログを見せない');
 });
-test('asasore: 3人が被って1人だけ別の答えでも、被った答えが勝てる', () => {
+test('asasore: 答えが被った人は負け（3人が被っても、1人だけの答えが勝つ）', () => {
   let s = asasore.init({ rounds: 3 }, 4);
   for (const p of [0, 1, 2]) s = asasore.applyMove(s, { answer: 'からあげ' }, p);
   s = asasore.applyMove(s, { answer: 'かまぼこ' }, 3);
   assert.equal(s.groups.length, 2);
-  for (const p of [0, 1, 2]) s = asasore.applyMove(s, { vote: 0 }, p); // 自分たちの答えに投票
-  s = asasore.applyMove(s, { vote: 0 }, 3);
+  assert.ok(s.groups[0].dup);
+  assert.throws(() => asasore.applyMove(s, { vote: 0 }, 0), /被った答え/, '被った答えには自分たちも投票できない');
+  for (const p of [0, 1, 2]) s = asasore.applyMove(s, { vote: 1 }, p);
   for (const p of [0, 1, 2, 3]) s = asasore.applyMove(s, { voteDone: true }, p);
-  assert.deepEqual(s.winners, [0]);
-  assert.deepEqual(s.scores, [1, 1, 1, 0]);
+  assert.deepEqual(s.winners, [1]);
+  assert.deepEqual(s.scores, [0, 0, 0, 1]);
+  // 全員が被ったら、今日の正解はなし
+  let t = asasore.init({ rounds: 3 }, 3);
+  for (const p of [0, 1, 2]) t = asasore.applyMove(t, { answer: 'からあげ' }, p);
+  for (const p of [0, 1, 2]) t = asasore.applyMove(t, { voteDone: true }, p);
+  assert.deepEqual(t.winners, []);
+  assert.deepEqual(t.scores, [0, 0, 0]);
 });
 test('itchi: 全員そろえば一致・そろわなければ次のお題へ・一致でいいね・決めた数で終わり', () => {
   let s = itchi.init({ goal: 3, seconds: 60 }, 3);

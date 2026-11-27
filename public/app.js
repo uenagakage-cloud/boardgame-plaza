@@ -3180,13 +3180,15 @@ function renderAsasore(el, v) {
     if (open) s.votes.forEach((g, p) => { if (g != null && g >= 0 && !s.out[p]) counts[g]++; });
     s.groups.forEach((g, i) => {
       const win = open && s.winners.includes(i);
-      const card = h('div', 'as-answer' + (s.votes[me] === i ? ' ok' : '') + (win ? ' parent' : ''));
+      const card = h('div', 'as-answer' + (s.votes[me] === i ? ' ok' : '') + (win ? ' parent' : '') + (g.dup ? ' dup' : ''));
       card.append(h('div', 'as-who', g.by.map(name).join('・')), h('div', 'as-text', g.text));
-      if (open) {
+      if (g.dup) {
+        card.append(h('span', 'as-dup', '被ったので負け'));
+      } else if (open) {
         card.append(h('span', 'as-votes', `${counts[i]}票`));
         if (win) card.append(h('span', 'as-badge', '今日の正解！'));
       } else if (playing) {
-        if (g.by.includes(me) && g.by.length < 2) card.append(h('span', 'muted small', 'あなたの答え'));
+        if (g.by.includes(me)) card.append(h('span', 'muted small', 'あなたの答え'));
         else {
           const on = s.votes[me] === i;
           const b = h('button', 'btn small' + (on ? ' primary' : ''), on ? '★ これが正解！' : 'これに投票');
@@ -3202,7 +3204,9 @@ function renderAsasore(el, v) {
     const done = s.voted.filter((x, i) => x && !s.out[i]).length;
     const total = [...Array(s.players).keys()].filter((p) => !s.out[p]).length;
     const ok = h('button', 'btn primary', s.voted[me] ? `投票おわり済み（${done}/${total}人）` : `投票おわり（${done}/${total}人）`);
-    ok.disabled = !!s.voted[me] || s.votes[me] == null;
+    // 投票できる答えがないとき（自分の答えと被った答えだけ）は、投票しないで「おわり」にできる
+    const canVote = s.groups.some((g) => !g.dup && !g.by.includes(me));
+    ok.disabled = !!s.voted[me] || (canVote && s.votes[me] == null);
     ok.onclick = () => send({ type: 'move', move: { voteDone: true } });
     as.tools.append(h('span', 'muted small', '1人ずつ「なぜその答えか」を通話やチャットで熱弁してから、一番納得できる答えに投票しよう。'), ok);
   }

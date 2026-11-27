@@ -1,10 +1,10 @@
 // 朝からそれ正解（サーバーとブラウザで共通）
 // 3〜8人。毎ラウンド「頭文字」と「テーマ」のお題が出る（例：「か」で始まる、お弁当に入っていてうれしいおかずは？）。
 // 全員がこっそり答えを書き（考える時間）、全員そろったら一斉に公開。一人ずつ「なぜその答えか」を通話やチャットで熱弁して、
-// 全員で一番納得できる答えに投票する（自分だけの答えには投票できない。ほかの人と被った答えなら自分も投票できる）。一番票を集めた答えが「今日の正解」。
-// 点数: 今日の正解を書いた人に +1（同じ答えを書いた人はまとめて1つの答えとして扱う。同数なら全部が正解）。決めたラウンド数で終わり。
+// 全員で一番納得できる答えに投票する（自分の答えには投票できない）。ほかの人と答えが被ったら、その人たちは負け（その答えは正解になれない）。一番票を集めた答えが「今日の正解」。
+// 点数: 今日の正解を書いた人に +1（同数なら全部が正解）。被った答えには投票できず、点数も入らない。決めたラウンド数で終わり。
 // 手: { answer: '文字' } 書く（書き直しもできる） / { vote: 答えの番号 } 一番いいと思う答えに投票（変えられる）
-//     { voteDone: true } 投票おわり / { resign: true }
+//     { voteDone: true } 投票おわり（投票できる答えがないときは、投票しないで「おわり」にできる） / { resign: true }
 export const id = 'asasore';
 export const title = '朝からそれ正解';
 export const sideNames = Array.from({ length: 8 }, (_, i) => `プレイヤー${i + 1}`);
@@ -263,7 +263,10 @@ function toJudge(s) {
     if (g) g.by.push(p);
     else groups.push({ key, text: a, by: [p] });
   }
-  s.groups = groups.map(({ text, by }) => ({ text, by }));
+  // 答えが被った人たちは負け（その答えには投票できず、正解にもならない）
+  s.groups = groups.map(({ text, by }) => ({ text, by, dup: by.length >= 2 }));
+  const dups = s.groups.filter((x) => x.dup);
+  if (dups.length) s.history.push(`答えが被った：${dups.map((x) => `「${x.text}」（${x.by.map(label).join('・')}）`).join('、')} → 負け`);
   s.votes = Array(s.players).fill(null);
   s.voted = Array(s.players).fill(false);
   s.endsAt = Date.now() + JUDGE_MS;
@@ -274,7 +277,7 @@ function toJudge(s) {
 // 票を数える。一番多い答え（同数なら全部）が今日の正解
 export function tally(s) {
   const counts = s.groups.map(() => 0);
-  for (const p of active(s)) if (s.votes[p] != null && counts[s.votes[p]] != null) counts[s.votes[p]]++;
+  for (const p of active(s)) if (s.votes[p] != null && counts[s.votes[p]] != null && !s.groups[s.votes[p]].dup) counts[s.votes[p]]++;
   const max = Math.max(0, ...counts);
   return { counts, best: max > 0 ? counts.map((n, i) => (n === max ? i : -1)).filter((i) => i >= 0) : [] };
 }
@@ -374,8 +377,8 @@ export function applyMove(s, mv, seat, rng) {
     if (s.phase !== 'judge') throw new Error('今は投票できません');
     const g = Number(mv.vote);
     if (!s.groups[g]) throw new Error('その答えには投票できません');
-    // 自分だけの答えには投票できない（ほかの人と被っている答えならよい）
-    if (s.groups[g].by.includes(seat) && s.groups[g].by.length < 2) throw new Error('自分だけの答えには投票できません');
+    if (s.groups[g].dup) throw new Error('被った答えは負けなので、投票できません');
+    if (s.groups[g].by.includes(seat)) throw new Error('自分の答えには投票できません');
     ns.votes[seat] = g;
     ns.voted[seat] = false; // 変えたら、もう一度「投票おわり」
     return ns;
