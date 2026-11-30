@@ -24,6 +24,7 @@ import * as babanuki from '../public/games/babanuki.js';
 import * as jijinuki from '../public/games/jijinuki.js';
 import * as oldmaid from '../public/games/oldmaid.js';
 import * as cave from '../public/games/cave.js';
+import * as mj from '../public/games/mahjong.js';
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -728,5 +729,94 @@ test('cave: みんな同時にスタートし、ゴールした順に順位（�
   assert.ok(solo.result);
   assert.equal(solo.result.winner, null);
 });
+
+// ---------- 麻雀 ----------
+// "23m567m234p" のような書き方を牌の番号にする（z: 1東2南3西4北5白6發7中）
+function mjTiles(spec, used = new Set()) {
+  const out = [];
+  for (const [, nums, suit] of spec.matchAll(/(\d+)([mpsz])/g)) for (const d of nums) {
+    const k = suit === 'z' ? 26 + Number(d) : 'mps'.indexOf(suit) * 9 + Number(d) - 1;
+    let id = k * 4;
+    while (used.has(id)) id++;
+    used.add(id);
+    out.push(id);
+  }
+  return out;
+}
+// 指定した手牌で局の途中を作る（ドラ表示牌は東＝ドラは南。手牌に南がないようにする）
+function mjState(hands, extra = {}) {
+  const used = new Set();
+  const s = mj.init({}, 4, seeded(1));
+  s.hands = hands.map((x) => mjTiles(x, used));
+  s.doraInd = [27 * 4 + 3, ...s.doraInd.slice(1)];
+  s.uraInd = [27 * 4 + 2, ...s.uraInd.slice(1)];
+  s.wall = s.wall.filter((t) => !used.has(t)).slice(0, 40);
+  return Object.assign(s, { dealer: 0, honba: 0, sticks: 0, drawn: null, phase: 'play' }, extra);
+}
+test('mahjong: シャンテン数と待ち', () => {
+  const c = (spec) => mj.counts(mjTiles(spec));
+  assert.equal(mj.shanten(c('23m567m234p678s99p')), 0, 'テンパイ');
+  assert.equal(mj.shanten(c('1133m5577p99s123z')), 1, '七対子の1シャンテン');
+  assert.equal(mj.shanten(c('19m19p19s1234567z')), 0, '国士無双のテンパイ');
+  assert.deepEqual(mj.waits(c('23m567m234p678s99p'), 0).map(mj.kindName), ['1萬', '4萬']);
+});
+test('mahjong: 平和ツモ（子）は 20符2翻 1500点', () => {
+  let s = mjState(['123456789m1234p', '23m567m234p678s99p1m', '1112z345p', '159s']);
+  s.hands[0] = s.hands[0].slice(0, 13); s.hands[2] = []; s.hands[3] = [];
+  s = { ...s, turn: 1, drawn: s.hands[1][13] };
+  const r = mj.applyMove(s, { tsumo: true }, 1).handResult.wins[0];
+  assert.deepEqual(r.yaku.map(([n]) => n).sort(), ['平和', '門前清自摸和'].sort());
+  assert.equal(r.han, 2);
+  assert.equal(r.fu, 20);
+  assert.equal(r.points, 1500);
+});
+test('mahjong: 七対子ロン（親）は 25符2翻 2400点・ふりテンならロンできない', () => {
+  let s = mjState(['1m1m9p9p3s3s4s4s5z5z6z6z7z', '1234m', '7z1234m', '5678s']);
+  s = { ...s, turn: 2, drawn: s.hands[2][0] };
+  s = mj.applyMove(s, { discard: s.hands[2][0] }, 2); // 中を捨てる
+  assert.equal(s.phase, 'claim');
+  assert.ok(mj.viewFor(s, 0).claim.mine.ron);
+  s = mj.applyMove(s, { ron: true }, 0);
+  for (const p of Object.keys(s.claim ? s.claim.choices : {}).map(Number)) if (!s.claim.resp[p]) s = mj.applyMove(s, { pass: true }, p);
+  const r = s.handResult.wins[0];
+  assert.ok(r.yaku.some(([n]) => n === '七対子'));
+  assert.equal(r.fu, 25);
+  assert.equal(r.points, 2400);
+  assert.equal(s.points[2], 25000 - 2400);
+  // 自分の捨て牌に待ちの牌があるとロンできない
+  let f = mjState(['1m1m9p9p3s3s4s4s5z5z6z6z7z', '1234m', '7z1234m', '5678s']);
+  f.discarded[0] = [33];
+  f = { ...f, turn: 2, drawn: f.hands[2][0] };
+  f = mj.applyMove(f, { discard: f.hands[2][0] }, 2);
+  assert.ok(!(f.claim && f.claim.choices[0]), 'ふりテン');
+});
+test('mahjong: 国士無双ツモ（子）は役満 32000点', () => {
+  let s = mjState(['2345678m', '19m19p19s12345677z', '2345p', '2345s']);
+  s.hands[0] = []; s.hands[2] = []; s.hands[3] = [];
+  s = { ...s, turn: 1, drawn: s.hands[1][13] };
+  const ns = mj.applyMove(s, { tsumo: true }, 1);
+  const r = ns.handResult.wins[0];
+  assert.equal(r.yakuman, 1);
+  assert.equal(r.points, 32000);
+  assert.deepEqual(ns.handResult.deltas, [-16000, 32000, -8000, -8000]);
+});
+test('mahjong: リーチすると1000点を出し、ツモ切りだけになる', () => {
+  let s = mjState(['23m567m234p678s99p5z', '1234m', '1234p', '1234s']);
+  s = { ...s, turn: 0, drawn: s.hands[0][13] };
+  const v = mj.viewFor(s, 0);
+  assert.ok(v.riichiIds.includes(s.drawn), '白を捨てればテンパイなのでリーチできる');
+  s = mj.applyMove(s, { discard: s.drawn, riichi: true }, 0);
+  while (s.phase === 'claim') for (const p of Object.keys(s.claim.choices).map(Number)) if (!s.claim.resp[p]) s = mj.applyMove(s, { pass: true }, p);
+  assert.ok(s.riichi[0]);
+  assert.equal(s.points[0], 24000);
+  assert.equal(s.sticks, 1);
+});
+for (const [len, seed] of [['east', 1], ['east', 2], ['south', 3]]) {
+  test(`mahjong: CPU 4人で${len === 'east' ? '東風戦' : '半荘戦'}が最後まで進み、点数の合計は変わらない`, () => {
+    const s = playOut(mj, 4, { length: len }, seed, 40000);
+    assert.ok(s.result);
+    assert.equal(s.points.reduce((a, b) => a + b, 0) + s.sticks * 1000, 100000);
+  });
+}
 
 console.log(`\n${n} tests passed`);

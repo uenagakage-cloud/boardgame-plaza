@@ -51,6 +51,7 @@ import * as eshiritori from './public/games/eshiritori.js';
 import * as edengon from './public/games/edengon.js';
 import * as babanuki from './public/games/babanuki.js';
 import * as cave from './public/games/cave.js';
+import * as mahjong from './public/games/mahjong.js';
 import * as jijinuki from './public/games/jijinuki.js';
 import { simulate as towerPhysics } from './lib/towerbattle-physics.js';
 import { mountDino } from './dino/server/mount.js';
@@ -59,7 +60,7 @@ import { createRequire } from 'node:module';
 // ソウルバレッジ（Express + socket.io の CommonJS）は /soul/ の下で動かす
 const mountSoul = createRequire(import.meta.url)('./soul/server.cjs');
 
-const GAMES = { chess, shogi, gobblet, othello, wordbasket, catchoco, werewolf, ito, daifugo, poker, blokus, paint, eshiritori, edengon, skull, gungi, towerbattle, hitblow, dotsboxes, asasore, geister, mancala, connect4, wordwolf, hagetaka, itchi, morris, hex, checkers, domino, ccheckers, ludo, sevens, speed, memory, blackjack, lastcard, pigtail, babanuki, jijinuki, yacht, koikoi, tanks, cave, hbball, chinchiro, roulette };
+const GAMES = { chess, shogi, gobblet, othello, wordbasket, catchoco, werewolf, ito, daifugo, mahjong, poker, blokus, paint, eshiritori, edengon, skull, gungi, towerbattle, hitblow, dotsboxes, asasore, geister, mancala, connect4, wordwolf, hagetaka, itchi, morris, hex, checkers, domino, ccheckers, ludo, sevens, speed, memory, blackjack, lastcard, pigtail, babanuki, jijinuki, yacht, koikoi, tanks, cave, hbball, chinchiro, roulette };
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');

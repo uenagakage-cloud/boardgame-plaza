@@ -45,13 +45,15 @@ import * as eshiritori from './games/eshiritori.js';
 import * as edengon from './games/edengon.js';
 import * as babanuki from './games/babanuki.js';
 import * as cave from './games/cave.js';
+import * as mahjong from './games/mahjong.js';
 import * as jijinuki from './games/jijinuki.js';
 import { asobiRenderers } from './asobi-ui.js';
 import { drawGameRenderers, drawShapes } from './draw-ui.js';
+import { mahjongRenderer } from './mahjong-ui.js';
 
-const GAMES = { chess, shogi, gobblet, othello, wordbasket, catchoco, werewolf, ito, daifugo, poker, blokus, paint, eshiritori, edengon, skull, gungi, towerbattle, hitblow, dotsboxes, asasore, geister, mancala, connect4, wordwolf, hagetaka, itchi, morris, hex, checkers, domino, ccheckers, ludo, sevens, speed, memory, blackjack, lastcard, pigtail, babanuki, jijinuki, yacht, koikoi, tanks, cave, hbball, chinchiro, roulette };
+const GAMES = { chess, shogi, gobblet, othello, wordbasket, catchoco, werewolf, ito, daifugo, mahjong, poker, blokus, paint, eshiritori, edengon, skull, gungi, towerbattle, hitblow, dotsboxes, asasore, geister, mancala, connect4, wordwolf, hagetaka, itchi, morris, hex, checkers, domino, ccheckers, ludo, sevens, speed, memory, blackjack, lastcard, pigtail, babanuki, jijinuki, yacht, koikoi, tanks, cave, hbball, chinchiro, roulette };
 // アソビ大全から入れたゲーム（ロビーの設定を自動で出す）
-const ASOBI = new Set(["morris","hex","checkers","domino","ccheckers","ludo","sevens","speed","memory","blackjack","lastcard","pigtail","yacht","koikoi","tanks","hbball","chinchiro","roulette","eshiritori","edengon","catchoco"]);
+const ASOBI = new Set(["morris","hex","checkers","domino","ccheckers","ludo","sevens","speed","memory","blackjack","lastcard","pigtail","yacht","koikoi","tanks","hbball","chinchiro","roulette","eshiritori","edengon","catchoco","mahjong"]);
 const GAME_INFO = {
   chess: { icon: '♞', desc: '8×8の盤でキングを詰ませる西洋の定番。' },
   shogi: { icon: '☖', desc: '取った駒を使える日本の将棋。成り・持ち駒あり。' },
@@ -65,6 +67,7 @@ const GAME_INFO = {
   poker: { icon: '♠', desc: 'テキサスホールデム。チップを賭けて役で勝負。' },
   blokus: { icon: '🟦', desc: '角どうしをつなげてピースを置き、陣地を広げよう。2〜4人。' },
   cave: { icon: '🧗', desc: '力をためてジャンプし、全10層の洞窟を登って脱出する。氷・斜面・宙吊りのはしごに注意。1人でも、最大8人の同時レースでも。スマホ対応（横画面がおすすめ）。' },
+  mahjong: { icon: '🀄', desc: 'リーチ麻雀（4人・赤ドラなし）。東風戦か半荘戦。足りない席は CPU を入れて遊べる。' },
   babanuki: { icon: '🃏', desc: 'となりの人から1枚ずつ引いて、そろったら捨てる。最後にババ（ジョーカー）が残った人の負け。2〜6人・CPUあり。' },
   jijinuki: { icon: '👴', desc: 'ジョーカーなしのババ抜き。はじめに1枚だけ抜いておくので、どれがジジか最後まで分からない。2〜6人・CPUあり。' },
   eshiritori: { icon: '✏️', desc: '言葉は書かずに絵だけでしりとり。前の人の絵が何かを当てて、続きを描く。最後に答え合わせ。2〜8人。' },
@@ -4021,6 +4024,7 @@ const RENDERERS = { chess: renderChess, shogi: renderShogi, gobblet: renderGobbl
   const asobi = asobiRenderers({ h, hk, send, sendMove, choose, render, revealPanel, now: () => Date.now() + serverOffset });
   asobiClear = asobi.clear;
   Object.assign(RENDERERS, asobi.renderers);
+  Object.assign(RENDERERS, mahjongRenderer({ h, hk, sendMove, render, now: () => Date.now() + serverOffset }).renderers);
   Object.assign(RENDERERS, drawGameRenderers({ h, sendMove, choose, toast, openGallery, now: () => Date.now() + serverOffset }).renderers);
 }
 
@@ -4087,6 +4091,8 @@ const FX_RULES = {
   wordwolf: (e) => (/話し合いスタート/.test(e) ? ['話し合いスタート！', 'info'] : /^投票の時間/.test(e) ? ['投票の時間！', 'info']
     : /が処刑されました/.test(e) ? [`⚔ ${e}`, 'big'] : /→ 正解！ 逆転/.test(e) ? ['ウルフの逆転勝ち！', 'big']
     : /→ ウルフの勝ち/.test(e) ? ['🐺 ウルフの勝ち', 'bad'] : /→ 市民の勝ち/.test(e) ? ['市民の勝ち！', 'good'] : null),
+  mahjong: (e) => (/リーチ！/.test(e) ? ['リーチ！', 'big'] : / ツモ /.test(e) ? ['🀄 ツモ！', 'big'] : / ロン（/.test(e) ? ['🀄 ロン！', 'big'] : /^流局/.test(e) ? ['流局', 'info']
+    : / (ポン|チー|カン|暗槓|加槓)（/.test(e) ? [e.match(/(ポン|チー|カン|暗槓|加槓)/)[1], 'info'] : /^終局/.test(e) ? ['終局！', 'big'] : null),
   babanuki: (e) => (/あがり！/.test(e) ? [e.replace(/（.*$/, ' あがり！'), 'good'] : /の負け/.test(e) ? ['🃏 ' + e, 'big'] : /ペアで捨てた/.test(e) ? ['ペア！', 'info'] : null),
   jijinuki: (e) => (/あがり！/.test(e) ? [e.replace(/（.*$/, ' あがり！'), 'good'] : /の負け/.test(e) ? ['👴 ' + e, 'big'] : /ペアで捨てた/.test(e) ? ['ペア！', 'info'] : null),
   eshiritori: (e) => (/^答え合わせ/.test(e) ? ['✏️ 答え合わせ！', 'big'] : /時間切れ/.test(e) ? ['時間切れ！', 'bad'] : null),
