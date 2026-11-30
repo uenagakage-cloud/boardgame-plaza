@@ -31,6 +31,105 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
   const nameOf = (v, p) => v.seats[p]?.name || '?';
   const windOf = (s, p) => mj.WINDS[mj.seatWind(s, p)];
 
+  // ---------- アシスト（初心者向けのヒント。ON/OFF はこの端末に覚える） ----------
+  let assistOn = true;
+  try { assistOn = localStorage.getItem('mjAssist') !== '0'; } catch { /* そのまま */ }
+  const isYaochu = (k) => k >= 27 || k % 9 === 0 || k % 9 === 8;
+  const SUIT_LONG = ['萬子', '筒子', '索子'];
+  // 今の自分の手で、何をしたらいいか・どの役を狙えるか
+  function assistInfo(v) {
+    const s = v.state, me = v.you;
+    if (me < 0 || s.result || s.phase === 'result' || s.out[me]) return null;
+    const hand = s.hands[me] || [];
+    const melds = s.melds[me];
+    const mc = melds.length;
+    const menzen = melds.every((m) => m.type === 'ankan');
+    const lines = [];
+    const add = (tone, text) => lines.push({ tone, text });
+    let rec = null;
+    // リーチしている人に安全な牌（その人がもう捨てた牌＝現物）
+    const riichers = [0, 1, 2, 3].filter((p) => p !== me && s.riichi[p]);
+    const safe = new Set();
+    if (riichers.length) {
+      const sets = riichers.map((p) => new Set(s.rivers[p].map((r) => mj.kindOf(r.id))));
+      for (let k = 0; k < 34; k++) if (sets.every((x) => x.has(k))) safe.add(k);
+      add('warn', `${riichers.map((p) => nameOf(v, p)).join('・')} がリーチ中！ 「安全」の印がある牌（リーチした人がもう捨てた牌）なら、その人にロンされません`);
+    }
+    const seatW = 27 + mj.seatWind(s, me), roundW = 27 + s.wind;
+    const yakuhai = (k) => k >= 31 || k === seatW || k === roundW;
+    // 鳴き・ロン
+    if (s.phase === 'claim' && s.claim && s.claim.mine && !s.claim.answered) {
+      const ch = s.claim.mine, k = mj.kindOf(s.claim.tile);
+      if (ch.ron) add('good', 'ロンであがれます！ 「ロン！」を押そう');
+      else if (ch.pon && yakuhai(k)) add('good', `ポンすると「${mj.kindName(k)}」の役牌（1翻）がつきます。鳴いても役があるので、ポンがおすすめ`);
+      else if (menzen) add('info', '鳴くとリーチができなくなり、役（役牌・断么九など）がないとあがれなくなります。迷ったら「パス」');
+      else add('info', '鳴くと手は早く進みますが、役があるか確かめよう。迷ったら「パス」');
+      return { lines, rec, safe };
+    }
+    const myTurn = s.phase === 'play' && s.turn === me;
+    if (myTurn) {
+      if (s.canTsumo) add('good', 'ツモであがれます！ 「ツモ！」を押そう');
+      if (s.riichi[me]) { add('info', 'リーチ中は、ツモった牌をそのまま捨てます（「ツモ切り」）。あがれるときは「ツモ！」'); return { lines, rec, safe }; }
+      const best = mj.suggestDiscard(hand, mc);
+      if (best) {
+        rec = best.t;
+        const name = mj.tileName(best.t);
+        if (best.sh === 0) {
+          const ws = mj.waits(mj.counts(hand.filter((x) => x !== best.t)), mc);
+          add('good', `「${name}」を捨てるとテンパイ！ 待ちは ${ws.map(mj.kindName).join('・')}`);
+          if ((s.riichiIds || []).includes(best.t)) add('good', 'リーチできます。「リーチ」を押して、光っている牌を捨てよう（1000点を出すと、役がなくてもあがれる）');
+          else if (!menzen) add('info', '鳴いているのでリーチはできません。役があるか確かめよう');
+        } else {
+          add('info', `おすすめは「${name}」を捨てること（「おすすめ」の印）。あと${best.sh}枚そろうとテンパイ。手が進む牌は ${best.kinds.length}種類・${best.ukeire}枚`);
+        }
+      }
+    } else if (s.phase === 'play' && hand.length % 3 === 1) {
+      const c = mj.counts(hand);
+      const sh = mj.shanten(c, mc);
+      if (sh === 0) {
+        const ws = mj.waits(c, mc);
+        add('good', `テンパイ中！ 待ちは ${ws.map(mj.kindName).join('・')}`);
+        if (ws.some((k) => (s.discarded[me] || []).includes(k))) add('warn', 'ふりテン（自分の捨て牌に待ちの牌がある）なので、ロンはできません。ツモならあがれます');
+      } else add('info', `あと${sh}枚そろうとテンパイ`);
+    }
+    // 狙える役
+    const c = mj.counts(hand);
+    const allK = [...hand.map(mj.kindOf), ...melds.flatMap((m) => m.tiles.map(mj.kindOf))];
+    const yakuK = [...new Set([31, 32, 33, seatW, roundW])];
+    const have3 = yakuK.filter((k) => c[k] >= 3 || melds.some((m) => m.type !== 'chi' && mj.kindOf(m.tiles[0]) === k));
+    const pairs2 = yakuK.filter((k) => c[k] === 2 && !have3.includes(k));
+    if (have3.length) add('tip', `${have3.map(mj.kindName).join('・')} が3枚あるので、役（役牌）はもうOK`);
+    else if (pairs2.length) add('tip', `${pairs2.map(mj.kindName).join('・')} が2枚：もう1枚（ポンでもOK）で役牌の役がつく`);
+    const yao = allK.filter(isYaochu).length;
+    const meldYao = melds.some((m) => m.tiles.some((t) => isYaochu(mj.kindOf(t))));
+    let tanyao = false;
+    if (!meldYao && yao === 0) { tanyao = true; add('tip', '1・9・字牌がない形：このままなら断么九（タンヤオ）で役がつく。鳴いてもOK'); }
+    else if (!meldYao && yao <= 3) { tanyao = true; add('tip', `断么九（タンヤオ）を狙える：1・9・字牌（${yao}枚）を先に捨てよう`); }
+    const bySuit = [0, 1, 2].map((su) => allK.filter((k) => k < 27 && Math.floor(k / 9) === su).length);
+    const honors = allK.filter((k) => k >= 27).length;
+    const top = bySuit.indexOf(Math.max(...bySuit));
+    const otherSuits = allK.length - bySuit[top] - honors;
+    let itsu = false;
+    if (otherSuits <= 3 && bySuit[top] >= 7) {
+      itsu = true;
+      add('tip', honors === 0 && otherSuits <= 2
+        ? `${SUIT_LONG[top]}が多い：${SUIT_LONG[top]}だけで集めると清一色（6翻）！ ほかの牌（${otherSuits}枚）を捨てよう`
+        : `${SUIT_LONG[top]}と字牌を集めて混一色（3翻）を狙える：ほかの色の牌（${otherSuits}枚）を捨てよう`);
+    }
+    const pairCount = c.filter((n) => n >= 2).length;
+    if (menzen && mc === 0 && pairCount >= 5) add('tip', `同じ牌2枚の組が${pairCount}組：七対子（2枚ずつ×7組）も狙える`);
+    if (!have3.length && menzen && !s.riichi[me]) add('tip', 'まだ鳴いていないので、テンパイしたらリーチすれば役がつく');
+    if (!menzen && !have3.length && !tanyao && !itsu) add('warn', '鳴いているのに役がありません。役牌・断么九・混一色などを作らないと、あがれません');
+    return { lines, rec, safe };
+  }
+  function assistPanel(info) {
+    const box = h('div', 'mj-assist');
+    box.append(h('div', 'mj-assist-title', '🔰 アシスト'));
+    if (!info.lines.length) box.append(h('div', 'muted small', 'ほかの人の番です'));
+    for (const l of info.lines) box.append(h('div', 'mj-hint ' + l.tone, l.text));
+    return box;
+  }
+
   function meldsView(ms) {
     const box = h('div', 'mj-melds');
     for (const m of ms) {
@@ -109,7 +208,14 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
     const dora = h('span', 'mj-dora');
     dora.append(h('span', 'muted small', 'ドラ表示牌'), ...s.doraInd.map((t) => tile(t, 'small')));
     info.append(dora);
+    if (me >= 0) {
+      const sw = hk(h('button', 'btn small mj-assist-btn' + (assistOn ? ' primary' : ''), `🔰 アシスト ${assistOn ? 'ON' : 'OFF'}`), 'h');
+      sw.title = '初心者向けのヒント（おすすめの捨て牌・狙える役など）を出す／出さない';
+      sw.onclick = () => { assistOn = !assistOn; try { localStorage.setItem('mjAssist', assistOn ? '1' : '0'); } catch { /* そのまま */ } render(); };
+      info.append(sw);
+    }
     root.append(info);
+    const assist = assistOn ? assistInfo(v) : null;
 
     // ほかの3人（下家・対面・上家の順）と自分
     const table = h('div', 'mj-table');
@@ -163,6 +269,7 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
 
     // 自分
     if (me >= 0) {
+      if (assist) root.append(assistPanel(assist));
       root.append(seatPanel(v, me, me));
       const myTurn = !s.result && s.phase === 'play' && s.turn === me;
       const hand = s.hands[me] || [];
@@ -188,8 +295,11 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
       const rest = hand.filter((t) => t !== s.drawn).sort((a, b) => a - b);
       const make = (t, drawn) => {
         const allowed = myTurn && (s.riichi[me] ? t === s.drawn : !riichiMode || riichiIds.includes(t));
-        const b = h('button', 'mj-pick' + (sel === t ? ' sel' : '') + (drawn ? ' drawn' : '') + (allowed ? ' can' : ''));
+        const b = h('button', 'mj-pick' + (sel === t ? ' sel' : '') + (drawn ? ' drawn' : '') + (allowed ? ' can' : '')
+          + (assist && assist.rec === t ? ' rec' : ''));
         b.append(tile(t));
+        if (assist && assist.rec === t) b.append(h('span', 'mj-tag rec', 'おすすめ'));
+        else if (assist && assist.safe.has(mj.kindOf(t))) b.append(h('span', 'mj-tag safe', '安全'));
         b.disabled = !allowed;
         b.onclick = () => {
           if (sel === t) { sel = null; sendMove(riichiMode ? { discard: t, riichi: true } : { discard: t }); return; }

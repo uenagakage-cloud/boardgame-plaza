@@ -1535,3 +1535,17 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .mj-tile i { font-size: .5rem; }
   .mj-tile.small { width: 19px; height: 26px; }
 }
+/* 麻雀のアシスト */
+.mj-assist { background: #eef7ff; color: #12304a; border: 2px solid #8cc4f0; border-radius: 12px; padding: 8px 12px; display: grid; gap: 4px; }
+.mj-assist-title { font-weight: 900; font-size: .9rem; }
+.mj-hint { font-size: .9rem; padding-left: 1.1em; text-indent: -1.1em; }
+.mj-hint::before { content: '・'; }
+.mj-hint.good { color: #1f7a4b; font-weight: 800; }
+.mj-hint.warn { color: #b03a2e; font-weight: 800; }
+.mj-hint.tip { color: #6a4a00; }
+.mj-pick { position: relative; }
+.mj-pick.rec .mj-tile { box-shadow: 0 0 0 3px #3a9be0; }
+.mj-tag { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); font-size: .55rem; font-weight: 900; white-space: nowrap; border-radius: 99px; padding: 0 4px; color: #fff; }
+.mj-tag.rec { background: #3a9be0; }
+.mj-tag.safe { background: #2a9d5c; }
+.mj-hand:not(.small) { padding-bottom: 14px; }

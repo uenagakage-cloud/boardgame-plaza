@@ -751,6 +751,34 @@ function autoDiscard(ns, seat, rng) {
   discard(ns, seat, t, false, rng);
 }
 
+// ---------- おすすめの捨て牌（CPU とアシストで使う） ----------
+// 14枚の手牌から1枚捨てたとき、シャンテン数が一番小さく、受け入れ（シャンテン数が進む牌）が一番多くなる牌。
+// 同じくらいなら字牌・端の牌から。{ t: 牌, sh: 捨てたあとのシャンテン数, ukeire: 枚数, kinds: 進む牌の種類 }
+export function suggestDiscard(hand, meldCount = 0) {
+  let best = null;
+  const tried = new Set();
+  for (const t of hand) {
+    const k = kindOf(t);
+    if (tried.has(k)) continue;
+    tried.add(k);
+    const c = counts(hand.filter((x) => x !== t));
+    const sh = shanten(c, meldCount);
+    let ukeire = 0;
+    const kinds = [];
+    if (!best || sh <= best.sh) {
+      for (let kk = 0; kk < 34; kk++) {
+        if (c[kk] >= 4) continue;
+        c[kk]++;
+        if (shanten(c, meldCount) < sh) { ukeire += 4 - c[kk] + 1; kinds.push(kk); }
+        c[kk]--;
+      }
+    }
+    const score = -sh * 1000 + ukeire * 2 + (isHonor(k) ? 3 : isTerminal(k) ? 1 : 0);
+    if (!best || score > best.score) best = { t, sh, score, ukeire, kinds };
+  }
+  return best;
+}
+
 // ---------- CPU ----------
 // あがれるならあがる。役牌が2枚あれば鳴く。テンパイしたらリーチ。捨てる牌はシャンテン数が一番小さくなるもの（同じなら受け入れの多いもの・字牌や端の牌から）
 export function aiMove(s, seat) {
@@ -767,28 +795,7 @@ export function aiMove(s, seat) {
   if (s.phase !== 'play' || s.turn !== seat) return null;
   if (canTsumo(s, seat)) return { tsumo: true };
   if (s.riichi[seat]) return { discard: s.drawn };
-  const hand = s.hands[seat];
-  const melds = s.melds[seat].length;
-  let best = null;
-  const tried = new Set();
-  for (const t of hand) {
-    const k = kindOf(t);
-    if (tried.has(k)) continue;
-    tried.add(k);
-    const c = counts(hand.filter((x) => x !== t));
-    const sh = shanten(c, melds);
-    let ukeire = 0;
-    if (!best || sh <= best.sh) {
-      for (let kk = 0; kk < 34; kk++) {
-        if (c[kk] >= 4) continue;
-        c[kk]++;
-        if (shanten(c, melds) < sh) ukeire += 4 - c[kk] + 1;
-        c[kk]--;
-      }
-    }
-    const score = -sh * 1000 + ukeire * 2 + (isHonor(k) ? 3 : isTerminal(k) ? 1 : 0);
-    if (!best || score > best.score) best = { t, sh, score };
-  }
+  const best = suggestDiscard(s.hands[seat], s.melds[seat].length);
   const riichi = riichiDiscards(s, seat);
   if (best.sh === 0 && riichi.includes(best.t)) return { discard: best.t, riichi: true };
   return { discard: best.t };
