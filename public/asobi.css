@@ -263,7 +263,7 @@
   border-radius: 5px; background: linear-gradient(180deg, #fff 0, #fff 30%, color-mix(in srgb, var(--m) 35%, #fff) 100%); border: 2px solid #3a2a1a;
   box-shadow: 0 2px 3px rgba(0, 0, 0, .35); padding: 2px; overflow: hidden; color: #222; flex: none; }
 .hf-card.back { background: repeating-linear-gradient(45deg, #5c1717 0 5px, #7a2020 5px 10px); }
-.hf-card.t-hikari { border-color: #c99a06; box-shadow: 0 0 0 2px #ffd43b, 0 2px 3px rgba(0, 0, 0, .35); }
+.hf-card.t-hikari { border-color: #b08800; } /* 光札は、ふちの色だけ少し変える（光らせると取れる札の印とまぎらわしい） */
 .hf-month { font-size: .62rem; font-weight: 800; color: var(--m); }
 .hf-icon { font-size: 1.5rem; line-height: 1; position: relative; z-index: 1; }
 .hf-type { font-size: .6rem; font-weight: 900; color: #c92a2a; min-height: .7rem; position: relative; z-index: 1; }
