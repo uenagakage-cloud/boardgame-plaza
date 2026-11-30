@@ -975,6 +975,12 @@ export function asobiRenderers(api) {
     if (y.length) box.append(h('div', 'hf-yaku', y.map(([n, p]) => `${n} ${p}点`).join('・')));
     return box;
   }
+  let hfAnimKey = ''; // 同じ出来事で何度もアニメーションしないように
+  // 取った札でできている役（まだなら「役なし」）
+  function hfYakuLine(ids) {
+    const list = koikoi.yaku(ids);
+    return h('div', 'hf-yaku' + (list.length ? ' on' : ''), list.length ? `役：${list.map(([n, p]) => `${n} ${p}点`).join('・')}` : '役：まだなし');
+  }
   function renderKoikoi(el, v, act) {
     const s = v.state, me = v.you, L = local(v);
     const mine = me >= 0 ? me : 0, opp = 1 - mine;
@@ -984,8 +990,33 @@ export function asobiRenderers(api) {
     const top = h('div', 'hf-side');
     const oh = h('div', 'hf-hand opp');
     (s.hands[opp] || Array(s.handCounts[opp]).fill(null)).forEach((id) => oh.append(hana(s.hands[opp] ? id : null, 'small')));
-    top.append(h('div', 'hf-who', `${nameOf(v, opp)}${s.koikoi[opp] ? '（こいこい中）' : ''}`), oh, captured(s.captured[opp]));
+    top.append(h('div', 'hf-who', `${nameOf(v, opp)}${s.koikoi[opp] ? '（こいこい中）' : ''}`), oh, captured(s.captured[opp]), hfYakuLine(s.captured[opp]));
     root.append(top);
+    // 直前に出した札・めくった札と、それで取った札（大富豪の「場」のように、何が起きたか分かるように）
+    const la = s.last;
+    const lastKey = la ? `${s.month}:${la.by}:${la.played}:${la.drawn}:${(la.drawGot || []).join(',')}` : '';
+    const fresh = lastKey !== hfAnimKey;
+    hfAnimKey = lastKey;
+    const newIds = new Set();
+    if (la && s.phase !== 'monthEnd') {
+      const box = h('div', 'hf-last');
+      box.append(h('div', 'hf-last-who', `${la.by === me ? 'あなた' : nameOf(v, la.by)} の番`));
+      const row = (label, id, got, state) => {
+        const r = h('div', 'hf-last-row');
+        r.append(h('span', 'hf-last-label', label));
+        if (id == null) { r.append(h('span', 'hf-flipping', state)); return r; }
+        r.append(hana(id, fresh ? 'pop' : ''));
+        if (got && got.length) {
+          r.append(h('span', 'hf-arrow', '→ 取った'), ...got.slice(1).map((x) => hana(x, 'small' + (fresh ? ' pop' : ''))));
+        } else if (state) r.append(h('span', 'hf-note', state));
+        else { r.append(h('span', 'hf-note', '場に置いた')); newIds.add(id); }
+        return r;
+      };
+      box.append(row('手札から', la.played, la.got));
+      if (s.phase === 'flip') box.append(row('山から', null, null, '🎴 めくっています…'));
+      else if (la.drawn != null) box.append(row('山から', la.drawn, la.drawGot, s.phase === 'drawPick' ? '取る札を選んでいます…' : ''));
+      root.append(box);
+    }
     // 場
     const field = h('div', 'hf-field');
     const sel = L.card;
@@ -994,14 +1025,14 @@ export function asobiRenderers(api) {
     const hilite = new Set(sel != null ? matchFor(sel) : []);
     let tk2 = 0;
     for (const id of s.field) {
-      const b = h('button', 'hf-btn' + (pickTargets.has(id) ? ' target' : hilite.has(id) ? ' match' : ''));
+      const b = h('button', 'hf-btn' + (pickTargets.has(id) ? ' target' : hilite.has(id) ? ' match' : '') + (newIds.has(id) ? ' new' : ''));
       if (pickTargets.has(id)) hk(b, String(++tk2));
       b.append(hana(id));
       b.disabled = !pickTargets.has(id);
       b.onclick = () => (s.phase === 'drawPick' ? sendMove({ target: id }) : sendMove({ play: sel, target: id }));
       field.append(b);
     }
-    const deck = h('div', 'hf-deck');
+    const deck = h('div', 'hf-deck' + (s.phase === 'flip' ? ' flipping' : ''));
     deck.append(hana(null), h('span', 'small', `山 ${s.deckCount}`));
     if (s.drawn != null) { deck.append(h('span', 'small', 'めくった札'), hana(s.drawn, 'drawn')); }
     const ft = h('div', 'hf-table');
@@ -1009,7 +1040,7 @@ export function asobiRenderers(api) {
     root.append(ft);
     // 自分
     const bottom = h('div', 'hf-side me');
-    bottom.append(captured(s.captured[mine]));
+    bottom.append(captured(s.captured[mine]), hfYakuLine(s.captured[mine]));
     if (s.hands[mine]) {
       const hand = h('div', 'hf-hand');
       let nk = 0;

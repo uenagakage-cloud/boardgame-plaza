@@ -500,3 +500,18 @@
 .om-lose { font-size: .7rem; font-weight: 800; color: #fff; background: #c0392b; border-radius: 99px; padding: 0 7px; }
 .pcard.joker { color: #7b2ff7; }
 .pcard.joker .pc-rank { font-size: .55em; letter-spacing: -.02em; }
+/* 花札: 直前に出した札・めくった札 */
+.hf-last { display: grid; gap: 6px; background: #fff6d6; color: #3a2c00; border: 2px solid #e0b84a; border-radius: 12px; padding: 8px 12px; }
+.hf-last-who { font-weight: 900; font-size: .85rem; }
+.hf-last-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hf-last-label { font-weight: 800; font-size: .8rem; min-width: 4.5em; }
+.hf-arrow { font-weight: 900; color: #c92a2a; font-size: .85rem; }
+.hf-note { font-size: .85rem; color: #6a5a30; }
+.hf-flipping { font-weight: 900; animation: as-pulse 1s infinite; }
+.hf-card.pop { animation: hf-pop .45s ease-out; }
+@keyframes hf-pop { 0% { transform: scale(.4) rotateY(90deg); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: none; } }
+.hf-btn.new .hf-card { box-shadow: 0 0 0 3px #e0b84a; }
+.hf-deck.flipping .hf-card { animation: hf-shake .5s infinite; }
+@keyframes hf-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-6deg); } 75% { transform: rotate(6deg); } }
+.hf-yaku { font-size: .8rem; color: var(--muted); }
+.hf-yaku.on { color: #c92a2a; font-weight: 800; }

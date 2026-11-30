@@ -4128,6 +4128,9 @@ const FX_RULES = {
     : /S\.ストレート 15点/.test(e) ? ['S.ストレート！', 'good'] : /フルハウス [1-9]/.test(e) ? ['フルハウス！', 'good'] : /フォーダイス [1-9]/.test(e) ? ['フォーダイス！', 'good'] : / 0点/.test(e) ? ['0点…', 'bad'] : null),
   koikoi: (e) => {
     if (/こいこい！/.test(e)) return ['こいこい！', 'big'];
+    if (/役ができた！/.test(e)) return [`🎴 役ができた！ ${(e.match(/（(.+)）/) || [])[1] || ''}`, 'big'];
+    if (/勝負！$/.test(e)) return ['勝負！', 'big'];
+    if (/山から.+→/.test(e) || /手札から.+→/.test(e)) { const got = e.match(/→ (.+)を取った/); if (got && /(鶴|幕|月|小野道風|鳳凰|猪|鹿|蝶|盃)/.test(got[1])) return [`✨ ${got[1]}を取った！`, 'good']; }
     const m = e.match(/(五光|四光|雨四光|三光|猪鹿蝶|花見で一杯|月見で一杯|赤短・青短|赤短|青短|手四|くっつき|タネ|タン|カス)/);
     if (m && /点$/.test(e)) return [`${m[1]}！ 勝負`, 'big'];
     return /引き分け/.test(e) ? ['この月は引き分け', 'info'] : null;

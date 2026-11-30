@@ -431,6 +431,16 @@ test('koikoi: 同じ月が2枚あるときは取る札を選ぶ', () => {
   const ns = koikoi.applyMove(s, { play: 1, target: 3 }, 0);
   assert.ok(ns.captured[0].includes(1) && ns.captured[0].includes(3));
   assert.ok(ns.field.includes(2));
+  // 手札を出したら、少し待ってから山をめくる
+  assert.equal(ns.phase, 'flip');
+  assert.equal(ns.last.played, 1);
+  assert.equal(ns.last.drawn, null);
+  assert.ok(ns.tickAt > Date.now());
+  assert.throws(() => koikoi.applyMove(ns, { play: ns.hands[0][0] }, 0), /めくっています/);
+  assert.equal(koikoi.aiMove(ns, 0), null, 'CPU も待つ');
+  const after = koikoi.tick(ns);
+  assert.equal(after.last.drawn, ns.deck[0], 'めくった札が分かる');
+  assert.ok(['play', 'drawPick', 'koikoi', 'monthEnd'].includes(after.phase));
 });
 
 test('tanks: 入力はみんなに送り直さない・弾は壁で1回はね返る', () => {

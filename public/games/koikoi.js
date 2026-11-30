@@ -5,6 +5,7 @@
 // 取った札で役ができたら「こいこい（続ける）」か「勝負（やめて点をもらう）」を選ぶ。こいこいした後に相手が役を作ると、相手の点が2倍。
 // 7点以上は2倍。手札がなくなっても勝負しなければ、その月は点なし。決めた月数を遊んで、合計点が多い人の勝ち。
 // 手役: 配られた手札に同じ月4枚（手四）か、同じ月2枚が4組（くっつき）なら、すぐ6点。
+// 何が起きたか分かるように、手札を出したあと少し（FLIP_MS）待ってから山をめくる（phase 'flip'）。CPU もゆっくり出す。
 // 手: { play: 札id, target?: 場の札id } / { target: 場の札id }（めくった札の取り先） / { koikoi: true } / { stop: true } / { resign: true }
 import { shuffle, pickOptions, randInt } from './util.js';
 
@@ -14,12 +15,15 @@ export const sideNames = ['先手', '後手'];
 export const CPU = true;
 export const logTitle = 'ログ';
 export const OPTIONS = [{ key: 'months', label: '月数', values: [6, 3, 12], names: ['6か月', '3か月', '12か月'] }];
-const END_MS = 5000;
+const END_MS = 6000;
+export const FLIP_MS = 1300; // 手札を出してから山をめくるまで
+export const botDelay = (s) => (s.phase === 'play' ? 1600 : 1000);
 
 export const normalizeOptions = (o) => pickOptions(o, OPTIONS, true);
 export const variantName = (o) => { const x = normalizeOptions(o); return `${x.months}か月${x.cpu ? '・CPU対戦' : ''}`; };
 
 // 札: id = (月-1)*4 + k
+export const TYPE_NAMES = { hikari: '光', tane: 'タネ', tan: '短冊', kasu: 'カス' };
 export const MONTHS = ['松', '梅', '桜', '藤', '菖蒲', '牡丹', '萩', '芒', '菊', '紅葉', '柳', '桐'];
 const T = (type, name, extra = {}) => ({ type, name, ...extra });
 const MONTH_CARDS = [
@@ -148,10 +152,11 @@ function place(ns, seat, id, target) {
 function drawStep(ns, seat) {
   const id = ns.deck.shift();
   ns.drawn = id;
+  ns.last = { ...ns.last, drawn: id };
   const m = matchesOf(ns.field, id);
-  if (m.length === 2) { ns.phase = 'drawPick'; ns.history.push(`${sideNames[seat]} 山から${nm(id)}（取る札を選ぶ）`); return; }
+  if (m.length === 2) { ns.phase = 'drawPick'; ns.history.push(`${sideNames[seat]} 山から${nm(id)}をめくった（取る札を選ぶ）`); return; }
   const got = place(ns, seat, id);
-  ns.history.push(`${sideNames[seat]} 山から${nm(id)}${got.length ? ` → ${got.slice(1).map(nm).join('・')}を取った` : ''}`);
+  ns.history.push(`${sideNames[seat]} 山から${nm(id)}${got.length ? ` → ${got.slice(1).map(nm).join('・')}を取った` : 'を場に置いた'}`);
   ns.last = { ...ns.last, drawGot: got };
   afterTurn(ns, seat);
 }
@@ -161,6 +166,7 @@ function afterTurn(ns, seat) {
   const pts = yakuPoints(ns.captured[seat]);
   if (pts > ns.best[seat]) {
     // 手札がもうなければ、こいこいはできないので勝負
+    ns.history.push(`${sideNames[seat]} 役ができた！（${yaku(ns.captured[seat]).map(([n, p]) => `${n}${p}点`).join('・')}）`);
     if (!ns.hands[seat].length) return stop(ns, seat);
     ns.phase = 'koikoi';
     return;
@@ -176,6 +182,7 @@ function nextTurn(ns, seat) {
 }
 
 function stop(ns, seat) {
+  ns.history.push(`${sideNames[seat]} 勝負！`);
   const list = yaku(ns.captured[seat]);
   let pts = list.reduce((a, [, p]) => a + p, 0);
   const notes = [...list];
@@ -197,9 +204,11 @@ export function applyMove(s, mv, seat, rng) {
     if (m.length === 2 && !m.includes(mv.target)) throw new Error('取る札を場から選んでください');
     ns.hands[seat] = ns.hands[seat].filter((x) => x !== id);
     const got = place(ns, seat, id, mv.target);
-    ns.last = { by: seat, played: id, got, drawGot: null };
-    ns.history.push(`${sideNames[seat]} ${nm(id)}${got.length ? ` → ${got.slice(1).map(nm).join('・')}を取った` : 'を場に置いた'}`);
-    drawStep(ns, seat);
+    ns.last = { by: seat, played: id, got, drawn: null, drawGot: null };
+    ns.history.push(`${sideNames[seat]} 手札から${nm(id)}${got.length ? ` → ${got.slice(1).map(nm).join('・')}を取った` : 'を場に置いた'}`);
+    // 少し待ってから山をめくる（tick）
+    ns.phase = 'flip';
+    ns.tickAt = Date.now() + FLIP_MS;
     return ns;
   }
   if (s.phase === 'drawPick') {
@@ -207,7 +216,7 @@ export function applyMove(s, mv, seat, rng) {
     if (!m.includes(mv.target)) throw new Error('めくった札と同じ月の札を選んでください');
     const got = place(ns, seat, ns.drawn, mv.target);
     ns.last = { ...ns.last, drawGot: got };
-    ns.history.push(`${sideNames[seat]} ${nm(got[1])}を取った`);
+    ns.history.push(`${sideNames[seat]} 山の${nm(got[0])} → ${nm(got[1])}を取った`);
     afterTurn(ns, seat);
     return ns;
   }
@@ -223,11 +232,18 @@ export function applyMove(s, mv, seat, rng) {
     }
     throw new Error('こいこいか勝負を選んでください');
   }
-  throw new Error('少し待ってください');
+  throw new Error(s.phase === 'flip' ? '山をめくっています。少し待ってください' : '少し待ってください');
 }
 
 export function tick(s, rng) {
-  if (s.phase !== 'monthEnd' || s.result) return { ...s, tickAt: null };
+  if (s.result) return { ...s, tickAt: null };
+  if (s.phase === 'flip') {
+    const ns = clone(s);
+    ns.tickAt = null;
+    drawStep(ns, ns.turn);
+    return ns;
+  }
+  if (s.phase !== 'monthEnd') return { ...s, tickAt: null };
   const ns = clone(s);
   if (ns.month >= ns.options.months) {
     ns.phase = 'end';
@@ -261,7 +277,7 @@ export function aiMove(s, seat, rng) {
     const m = matchesOf(s.field, s.drawn).sort((a, b) => VALUE(b) - VALUE(a));
     return { target: m[0] };
   }
-  if (s.phase !== 'play') return null;
+  if (s.phase !== 'play') return null; // めくっている間（flip）は待つ
   let best = null, bv = -Infinity;
   for (const id of s.hands[seat]) {
     const m = matchesOf(s.field, id);
