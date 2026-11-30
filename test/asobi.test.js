@@ -424,6 +424,21 @@ test('koikoi: 役（三光・猪鹿蝶・赤短・タネ・カス）', () => {
   assert.equal(pts(kasu)['カス'], 1);
 });
 
+test('koikoi: 月の結果は「次の月へ」まで見せる（時間がたつと自動）', () => {
+  let s = koikoi.init({ months: 3 }, 2, seeded(8));
+  const hikari = ['松に鶴', '桜に幕', '芒に月'].map((n) => koikoi.CARDS.find((c) => c.name === n).id);
+  s = { ...s, phase: 'koikoi', turn: 0, captured: [hikari, []], hands: [s.hands[0], s.hands[1]] }; // 三光
+  s = koikoi.applyMove(s, { stop: true }, 0);
+  assert.equal(s.phase, 'monthEnd');
+  assert.ok(s.monthResult.yaku.some(([n]) => n === '三光'));
+  assert.deepEqual(s.monthResult.cards, hikari, '勝った人の取り札');
+  assert.ok(s.tickAt - Date.now() >= 20000, 'すぐには進まない');
+  assert.ok(koikoi.canActOutOfTurn(s), 'どちらでも「次の月へ」を押せる');
+  const next = koikoi.applyMove(s, { next: true }, 1);
+  assert.equal(next.month, 2);
+  assert.equal(next.phase === 'play' || next.phase === 'monthEnd', true);
+  assert.equal(koikoi.tick(s).month, 2, '時間切れでも進む');
+});
 test('koikoi: 同じ月が2枚あるときは取る札を選ぶ', () => {
   let s = koikoi.init({}, 2, seeded(7));
   s = { ...s, hands: [[1, ...s.hands[0].slice(1)], s.hands[1]], field: [2, 3, ...s.field.filter((x) => koikoi.monthOf(x) !== 1)].slice(0, 8), deck: s.deck.filter((x) => koikoi.monthOf(x) !== 1), turn: 0, phase: 'play' };

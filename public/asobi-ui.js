@@ -971,11 +971,11 @@ export function asobiRenderers(api) {
       box.append(g);
     }
     if (!box.childElementCount) box.append(h('span', 'muted small', 'まだ取った札はありません'));
-    const y = koikoi.yaku(ids);
-    if (y.length) box.append(h('div', 'hf-yaku', y.map(([n, p]) => `${n} ${p}点`).join('・')));
     return box;
   }
   let hfAnimKey = ''; // 同じ出来事で何度もアニメーションしないように
+  let hfTimer = null;
+  let hfResultKey = '';
   // 取った札でできている役（まだなら「役なし」）
   function hfYakuLine(ids) {
     const list = koikoi.yaku(ids);
@@ -1075,13 +1075,50 @@ export function asobiRenderers(api) {
       over.append(bar, h('div', 'muted small', 'こいこいすると、相手が役を作ったら相手の点が2倍になります'));
       root.append(over);
     }
-    if (s.phase === 'monthEnd' && s.monthResult) {
+    // 月の結果（「次の月へ」を押すまで出しておく）
+    if ((s.phase === 'monthEnd' || s.result) && s.monthResult) {
       const r = s.monthResult;
-      const over = h('div', 'hf-koikoi');
-      over.append(h('div', 'hf-koikoi-title', r.winner == null ? 'この月は引き分け' : `${nameOf(v, r.winner)} が ${r.points}点！`));
-      if (r.yaku.length) over.append(h('div', 'small', r.yaku.map(([n, p]) => (p ? `${n} ${p}点` : n)).join('・')));
-      over.append(h('div', 'muted small', s.month >= s.options.months ? '最後の月でした' : 'もうすぐ次の月…'));
-      root.append(over);
+      // 画面のまん中に出す（見のがさないように）。アニメーションは最初の1回だけ
+      const rkey = `${v.code}:${v.gameNo}:${s.month}:${!!s.result}`;
+      const first = rkey !== hfResultKey;
+      hfResultKey = rkey;
+      const over = h('div', 'hf-result' + (r.winner == null ? ' draw' : r.winner === me ? ' win' : ' lose') + (first ? ' pop' : ''));
+      const who = r.winner == null ? '' : r.winner === me ? 'あなた' : nameOf(v, r.winner);
+      over.append(h('div', 'hf-result-month', `${s.month}月目（${koikoi.MONTHS[(s.month - 1) % 12]}）の結果`));
+      if (r.winner == null) {
+        over.append(h('div', 'hf-result-title', '引き分け'), h('div', 'small', 'どちらも勝負しないまま、手札がなくなりました。この月は点なし'));
+      } else {
+        over.append(h('div', 'hf-result-title', `${who}の勝ち！ +${r.points}点`));
+        over.append(h('div', 'small hf-result-how', r.how === 'hand' ? '配られた手札で役（手役）ができていました' : `${who}が役を作って「勝負」しました`));
+        const list = h('ul', 'hf-result-yaku');
+        for (const [n, p] of r.yaku) list.append(h('li', p ? '' : 'bonus', p ? `${n}　${p}点` : `★ ${n}`));
+        over.append(list);
+        if (r.cards && r.cards.length) { over.append(h('div', 'muted small', `${who}の取り札`), captured(r.cards)); }
+      }
+      over.append(h('div', 'hf-result-total', `合計　${nameOf(v, 0)} ${s.scores[0]}点 ／ ${nameOf(v, 1)} ${s.scores[1]}点`));
+      if (s.result) {
+        const t = h('table', 'hf-log');
+        for (const m of s.monthLog) {
+          const tr = h('tr');
+          tr.append(h('td', null, `${m.month}月`), h('td', null, m.winner == null ? '引き分け' : `${nameOf(v, m.winner)} +${m.points}`), h('td', 'small', m.yaku.filter(([, p]) => p).map(([n]) => n).join('・')));
+          t.append(tr);
+        }
+        over.append(h('div', 'muted small', 'これまでの月'), t);
+      } else {
+        const left = Math.max(0, Math.ceil((s.tickAt - now()) / 1000));
+        const last = s.month >= s.options.months;
+        if (me >= 0) {
+          const nx = hk(h('button', 'btn primary', last ? '最終結果を見る' : '次の月へ'), 'enter space');
+          nx.onclick = () => sendMove({ next: true });
+          over.append(nx);
+        }
+        over.append(h('div', 'muted small', `${left}秒たつと自動で${last ? '終わります' : '次の月に進みます'}`));
+        clearTimeout(hfTimer);
+        hfTimer = setTimeout(render, 1000); // 残り秒数を数える
+      }
+      const modal = h('div', 'hf-modal');
+      modal.append(over);
+      root.append(modal);
     }
     el.replaceChildren(root);
   }

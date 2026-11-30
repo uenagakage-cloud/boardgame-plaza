@@ -5,8 +5,10 @@
 // 取った札で役ができたら「こいこい（続ける）」か「勝負（やめて点をもらう）」を選ぶ。こいこいした後に相手が役を作ると、相手の点が2倍。
 // 7点以上は2倍。手札がなくなっても勝負しなければ、その月は点なし。決めた月数を遊んで、合計点が多い人の勝ち。
 // 手役: 配られた手札に同じ月4枚（手四）か、同じ月2枚が4組（くっつき）なら、すぐ6点。
+// 月の結果は「次の月へ」を押すまで（MONTH_MS たったら自動で）見せる。
 // 何が起きたか分かるように、手札を出したあと少し（FLIP_MS）待ってから山をめくる（phase 'flip'）。CPU もゆっくり出す。
-// 手: { play: 札id, target?: 場の札id } / { target: 場の札id }（めくった札の取り先） / { koikoi: true } / { stop: true } / { resign: true }
+// 手: { next: true } 月の結果を見て次の月へ（どちらが押してもよい）
+//     { play: 札id, target?: 場の札id } / { target: 場の札id }（めくった札の取り先） / { koikoi: true } / { stop: true } / { resign: true }
 import { shuffle, pickOptions, randInt } from './util.js';
 
 export const id = 'koikoi';
@@ -15,7 +17,7 @@ export const sideNames = ['先手', '後手'];
 export const CPU = true;
 export const logTitle = 'ログ';
 export const OPTIONS = [{ key: 'months', label: '月数', values: [6, 3, 12], names: ['6か月', '3か月', '12か月'] }];
-const END_MS = 6000;
+export const MONTH_MS = 30000; // 月の結果を見せる時間（「次の月へ」で先に進める）
 export const FLIP_MS = 1300; // 手札を出してから山をめくるまで
 export const botDelay = (s) => (s.phase === 'play' ? 1600 : 1000);
 
@@ -104,8 +106,9 @@ function endMonth(s, winner, points, list) {
   s.monthLog = [...s.monthLog, { month: s.month, winner, points, yaku: list }];
   s.history.push(winner == null ? 'この月は引き分け（点なし）' : `${sideNames[winner]} ${list.map(([n]) => n).join('・')} ${points}点`);
   s.phase = 'monthEnd';
-  s.monthResult = { winner, points, yaku: list };
-  s.tickAt = Date.now() + END_MS;
+  // 勝った人の取り札も見せる（どうやってその役になったか分かるように）
+  s.monthResult = { winner, points, yaku: list, cards: winner != null ? s.captured[winner].slice() : [], how: list.some(([n]) => n === '手四' || n === 'くっつき') ? 'hand' : winner == null ? 'draw' : 'stop' };
+  s.tickAt = Date.now() + MONTH_MS;
   if (winner != null) s.oya = winner;
 }
 
@@ -117,10 +120,10 @@ export function viewFor(s, seat) {
   };
 }
 
-export const canActOutOfTurn = () => false;
+export const canActOutOfTurn = (s) => s.phase === 'monthEnd';
 export const scoreOf = (s, seat) => `${s.scores[seat]}点`;
 export function phaseText(s, you) {
-  if (s.phase === 'monthEnd') return s.month >= s.options.months ? '最後の月が終わりました' : 'この月はおしまい。もうすぐ次の月…';
+  if (s.phase === 'monthEnd') return s.month >= s.options.months ? '最後の月が終わりました。「最終結果を見る」を押してください' : 'この月の結果です。見終わったら「次の月へ」';
   if (s.result || you !== s.turn) return null;
   if (s.phase === 'play') return '手札から1枚出してください';
   if (s.phase === 'drawPick') return 'めくった札で取る札を、場から選んでください';
@@ -195,6 +198,10 @@ export function applyMove(s, mv, seat, rng) {
   if (s.result) throw new Error('ゲームは終了しています');
   mv = mv || {};
   if (mv.resign) { const ns = clone(s); ns.result = { winner: 1 - seat, reason: '投了' }; ns.tickAt = null; return ns; }
+  if (mv.next) {
+    if (s.phase !== 'monthEnd') return s;
+    return nextMonth(clone(s), rng);
+  }
   if (s.turn !== seat) throw new Error('相手の番です');
   const ns = clone(s);
   if (s.phase === 'play') {
@@ -244,7 +251,11 @@ export function tick(s, rng) {
     return ns;
   }
   if (s.phase !== 'monthEnd') return { ...s, tickAt: null };
-  const ns = clone(s);
+  return nextMonth(clone(s), rng);
+}
+
+// 月の結果を見終わった: 次の月を配る（最後の月なら終わり）
+function nextMonth(ns, rng) {
   if (ns.month >= ns.options.months) {
     ns.phase = 'end';
     ns.tickAt = null;
