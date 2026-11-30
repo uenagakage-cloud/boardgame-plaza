@@ -274,7 +274,8 @@
 .hf-card.small .hf-icon { font-size: 1rem; }
 .hf-card.mini { width: 22px; height: 34px; padding: 1px; }
 .hf-card.mini .hf-icon { font-size: .8rem; }
-.hf-card.mini .hf-month, .hf-card.mini .hf-type, .hf-card.small .hf-type { display: none; }
+.hf-card.mini .hf-type, .hf-card.small .hf-type { display: none; }
+.hf-card.mini .hf-month { font-size: .45rem; line-height: 1; }
 .hf-card.drawn { box-shadow: 0 0 0 3px #4dabf7; }
 .hf-captured { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .hf-group { display: flex; gap: 1px; align-items: center; background: rgba(0, 0, 0, .04); border-radius: 6px; padding: 2px 4px; }
