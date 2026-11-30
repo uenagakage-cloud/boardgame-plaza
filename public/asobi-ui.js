@@ -976,6 +976,7 @@ export function asobiRenderers(api) {
   let hfAnimKey = ''; // 同じ出来事で何度もアニメーションしないように
   let hfTimer = null;
   let hfResultKey = '';
+  let hfClosedKey = ''; // 最終結果をとじた試合
   // 取った札でできている役（まだなら「役なし」）
   function hfYakuLine(ids) {
     const list = koikoi.yaku(ids);
@@ -1076,7 +1077,7 @@ export function asobiRenderers(api) {
       root.append(over);
     }
     // 月の結果（「次の月へ」を押すまで出しておく）
-    if ((s.phase === 'monthEnd' || s.result) && s.monthResult) {
+    if ((s.phase === 'monthEnd' || s.result) && s.monthResult && hfClosedKey !== `${v.code}:${v.gameNo}:end`) {
       const r = s.monthResult;
       // 画面のまん中に出す（見のがさないように）。アニメーションは最初の1回だけ
       const rkey = `${v.code}:${v.gameNo}:${s.month}:${!!s.result}`;
@@ -1104,6 +1105,10 @@ export function asobiRenderers(api) {
           t.append(tr);
         }
         over.append(h('div', 'muted small', 'これまでの月'), t);
+        // 最後は「もう一度遊ぶ」などを押せるように、とじられる
+        const close = hk(h('button', 'btn', 'とじる'), 'escape enter');
+        close.onclick = () => { hfClosedKey = `${v.code}:${v.gameNo}:end`; render(); };
+        over.append(close);
       } else {
         const left = Math.max(0, Math.ceil((s.tickAt - now()) / 1000));
         const last = s.month >= s.options.months;
