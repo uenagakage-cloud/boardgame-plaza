@@ -1477,6 +1477,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .mj-wind { font-weight: 900; background: rgba(255, 255, 255, .2); border-radius: 6px; padding: 0 6px; }
 .mj-wind.dealer { background: #e0453a; }
 .mj-pts { font-variant-numeric: tabular-nums; }
+.mj-kita { font-size: .75rem; font-weight: 900; background: #ffd43b; color: #3a2c00; border-radius: 99px; padding: 0 8px; }
 .mj-riichi { font-size: .75rem; font-weight: 900; background: #fff; color: #c0392b; border-radius: 99px; padding: 0 8px; }
 .mj-river { display: flex; flex-wrap: wrap; gap: 2px; min-height: 26px; max-width: calc(6 * 24px + 12px); }
 .mj-melds { display: flex; flex-wrap: wrap; gap: 8px; }

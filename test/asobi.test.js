@@ -25,6 +25,7 @@ import * as jijinuki from '../public/games/jijinuki.js';
 import * as oldmaid from '../public/games/oldmaid.js';
 import * as cave from '../public/games/cave.js';
 import * as mj from '../public/games/mahjong.js';
+import * as sanma from '../public/games/sanma.js';
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -816,6 +817,64 @@ for (const [len, seed] of [['east', 1], ['east', 2], ['south', 3]]) {
     const s = playOut(mj, 4, { length: len }, seed, 40000);
     assert.ok(s.result);
     assert.equal(s.points.reduce((a, b) => a + b, 0) + s.sticks * 1000, 100000);
+  });
+}
+
+// ---------- 3人麻雀 ----------
+test('sanma: 108枚（萬子の2〜8なし）・35000点・チーなし・ドラは 9萬→1萬', () => {
+  const s = sanma.init({}, 3, seeded(2));
+  const all = [...s.wall, ...s.dead, ...s.hands.flat()];
+  assert.equal(all.length, 108);
+  assert.ok(all.every((t) => { const k = mj.kindOf(t); return k === 0 || k >= 8; }));
+  assert.deepEqual(s.points, [35000, 35000, 35000]);
+  assert.equal(mj.doraOf(8, true), 0);
+  assert.equal(mj.doraOf(0, true), 8);
+  // 次の人でもチーはできない
+  let t = { ...s, hands: [mjTiles('1p'), mjTiles('2p3p5s'), mjTiles('7s8s9s')], turn: 0, drawn: null, phase: 'play' };
+  t.hands[0].push(0); t.drawn = t.hands[0][0];
+  t = sanma.applyMove(t, { discard: t.drawn }, 0);
+  assert.ok(!(t.claim && t.claim.choices[1] && t.claim.choices[1].chi));
+});
+test('sanma: 北抜きでドラが1つ増え、代わりの牌をツモる', () => {
+  let s = sanma.init({}, 3, seeded(3));
+  const north = mjTiles('4z')[0];
+  s.hands[0] = s.hands[0].filter((x) => mj.kindOf(x) !== 30).slice(0, 13).concat([north]);
+  s = { ...s, turn: 0, drawn: north, phase: 'play' };
+  assert.ok(sanma.viewFor(s, 0).canKita);
+  const n = s.hands[0].length;
+  s = sanma.applyMove(s, { kita: true }, 0);
+  assert.deepEqual(s.kita[0], [north]);
+  assert.equal(s.hands[0].length, n, '北の代わりに1枚ツモる');
+  assert.equal(s.turn, 0);
+  assert.ok(s.drawn != null);
+});
+test('sanma: ツモ損（子のツモは2人からだけ）・ノーテン罰符は合計2000点', () => {
+  // 平和ツモ 20符2翻: 親 700 + 子 400 = 1100点（4人なら1500点）
+  let s = sanma.init({}, 3, seeded(4));
+  const used = new Set();
+  s.hands = [mjTiles('19m1234p5678s', used), mjTiles('23p567p234s678s99p1p', used), mjTiles('1112z345s', used)];
+  s.hands[0] = s.hands[0].slice(0, 13);
+  s.doraInd = [27 * 4 + 3, ...s.doraInd.slice(1)];
+  s.wall = s.wall.filter((t) => !used.has(t)).slice(0, 30);
+  s = { ...s, dealer: 0, turn: 1, drawn: s.hands[1][13], phase: 'play', honba: 0, sticks: 0 };
+  const w = sanma.applyMove(s, { tsumo: true }, 1);
+  assert.deepEqual(w.handResult.deltas, [-700, 1100, -400]);
+  // 流局: 1人だけテンパイなら +2000（ノーテンの2人が1000ずつ）
+  let d = sanma.init({}, 3, seeded(5));
+  d.hands = [mjTiles('23m'.replace('m', 'p') + '567p234s678s99p'), mjTiles('19m19p19s1234z56z'), mjTiles('1199m1199p159s1z')];
+  d = { ...d, wall: [], turn: 2, drawn: d.hands[2][0], phase: 'play' };
+  d.hands[2].push(...mjTiles('7z')); d.drawn = d.hands[2][d.hands[2].length - 1];
+  d = sanma.applyMove(d, { discard: d.drawn }, 2);
+  while (d.phase === 'claim') for (const p of Object.keys(d.claim.choices).map(Number)) if (!d.claim.resp[p]) d = sanma.applyMove(d, { pass: true }, p);
+  assert.equal(d.handResult.type, 'draw');
+  assert.deepEqual(d.handResult.tenpai, [0]);
+  assert.deepEqual(d.handResult.deltas, [2000, -1000, -1000]);
+});
+for (const [len, seed] of [['east', 1], ['south', 2], ['east', 6]]) {
+  test(`sanma: CPU 3人で${len === 'east' ? '東風戦' : '半荘戦'}が最後まで進み、点数の合計は変わらない`, () => {
+    const s = playOut(sanma, 3, { length: len }, seed, 40000);
+    assert.ok(s.result);
+    assert.equal(s.points.reduce((a, b) => a + b, 0) + s.sticks * 1000, 105000);
   });
 }
 

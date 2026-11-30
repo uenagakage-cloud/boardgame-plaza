@@ -1,4 +1,4 @@
-// 麻雀の画面
+// 麻雀の画面（4人・3人とも）
 // 手牌は1回タップで選び、もう一度タップで捨てる（まちがって捨てないように）。リーチは「リーチ」を押してから捨てる牌を選ぶ。
 import * as mj from './games/mahjong.js';
 
@@ -48,7 +48,7 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
     const add = (tone, text) => lines.push({ tone, text });
     let rec = null;
     // リーチしている人に安全な牌（その人がもう捨てた牌＝現物）
-    const riichers = [0, 1, 2, 3].filter((p) => p !== me && s.riichi[p]);
+    const riichers = [...Array(s.players).keys()].filter((p) => p !== me && s.riichi[p]);
     const safe = new Set();
     if (riichers.length) {
       const sets = riichers.map((p) => new Set(s.rivers[p].map((r) => mj.kindOf(r.id))));
@@ -69,6 +69,7 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
     const myTurn = s.phase === 'play' && s.turn === me;
     if (myTurn) {
       if (s.canTsumo) add('good', 'ツモであがれます！ 「ツモ！」を押そう');
+      if (s.canKita) add('good', '北があります。「北抜き」を押すと、北がドラ1つになって代わりの牌をツモれる');
       if (s.riichi[me]) { add('info', 'リーチ中は、ツモった牌をそのまま捨てます（「ツモ切り」）。あがれるときは「ツモ！」'); return { lines, rec, safe }; }
       const best = mj.suggestDiscard(hand, mc);
       if (best) {
@@ -146,6 +147,7 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
     const head = h('div', 'mj-seat-head');
     head.append(h('span', 'mj-wind' + (p === s.dealer ? ' dealer' : ''), windOf(s, p)), h('b', null, nameOf(v, p)), h('span', 'mj-pts', `${s.points[p]}点`));
     if (s.riichi[p]) head.append(h('span', 'mj-riichi', 'リーチ'));
+    if (s.kita && s.kita[p].length) head.append(h('span', 'mj-kita', `北×${s.kita[p].length}`));
     if (s.out[p]) head.append(h('span', 'muted small', '（抜けた）'));
     if (p !== me) head.append(h('span', 'muted small', `手牌 ${s.handCounts[p]}枚`));
     box.append(head);
@@ -219,7 +221,8 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
 
     // ほかの3人（下家・対面・上家の順）と自分
     const table = h('div', 'mj-table');
-    for (const d of [2, 3, 1]) table.append(seatPanel(v, (base + d) % 4, me));
+    // 4人: 対面・上家・下家、3人: 上家・下家
+    for (const d of s.players === 3 ? [2, 1] : [2, 3, 1]) table.append(seatPanel(v, (base + d) % s.players, me));
     root.append(table);
 
     if (s.result) {
@@ -282,6 +285,7 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
           b.onclick = () => { riichiMode = !riichiMode; sel = null; render(); };
           bar.append(b);
         }
+        if (s.canKita) { const b = hk(h('button', 'btn primary', '北抜き'), 'f'); b.onclick = () => sendMove({ kita: true }); bar.append(b); }
         for (const kk of s.kanKinds || []) {
           const b = h('button', 'btn');
           b.append('カン ', kindTile(kk, 'small'));
@@ -316,5 +320,5 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
     el.replaceChildren(root);
   }
 
-  return { renderers: { mahjong: renderMahjong }, clear: () => { sel = null; riichiMode = false; } };
+  return { renderers: { mahjong: renderMahjong, sanma: renderMahjong }, clear: () => { sel = null; riichiMode = false; } };
 }

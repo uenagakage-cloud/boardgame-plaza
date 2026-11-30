@@ -46,14 +46,15 @@ import * as edengon from './games/edengon.js';
 import * as babanuki from './games/babanuki.js';
 import * as cave from './games/cave.js';
 import * as mahjong from './games/mahjong.js';
+import * as sanma from './games/sanma.js';
 import * as jijinuki from './games/jijinuki.js';
 import { asobiRenderers } from './asobi-ui.js';
 import { drawGameRenderers, drawShapes } from './draw-ui.js';
 import { mahjongRenderer } from './mahjong-ui.js';
 
-const GAMES = { chess, shogi, gobblet, othello, wordbasket, catchoco, werewolf, ito, daifugo, mahjong, poker, blokus, paint, eshiritori, edengon, skull, gungi, towerbattle, hitblow, dotsboxes, asasore, geister, mancala, connect4, wordwolf, hagetaka, itchi, morris, hex, checkers, domino, ccheckers, ludo, sevens, speed, memory, blackjack, lastcard, pigtail, babanuki, jijinuki, yacht, koikoi, tanks, cave, hbball, chinchiro, roulette };
+const GAMES = { chess, shogi, gobblet, othello, wordbasket, catchoco, werewolf, ito, daifugo, mahjong, sanma, poker, blokus, paint, eshiritori, edengon, skull, gungi, towerbattle, hitblow, dotsboxes, asasore, geister, mancala, connect4, wordwolf, hagetaka, itchi, morris, hex, checkers, domino, ccheckers, ludo, sevens, speed, memory, blackjack, lastcard, pigtail, babanuki, jijinuki, yacht, koikoi, tanks, cave, hbball, chinchiro, roulette };
 // アソビ大全から入れたゲーム（ロビーの設定を自動で出す）
-const ASOBI = new Set(["morris","hex","checkers","domino","ccheckers","ludo","sevens","speed","memory","blackjack","lastcard","pigtail","yacht","koikoi","tanks","hbball","chinchiro","roulette","eshiritori","edengon","catchoco","mahjong"]);
+const ASOBI = new Set(["morris","hex","checkers","domino","ccheckers","ludo","sevens","speed","memory","blackjack","lastcard","pigtail","yacht","koikoi","tanks","hbball","chinchiro","roulette","eshiritori","edengon","catchoco","mahjong","sanma"]);
 const GAME_INFO = {
   chess: { icon: '♞', desc: '8×8の盤でキングを詰ませる西洋の定番。' },
   shogi: { icon: '☖', desc: '取った駒を使える日本の将棋。成り・持ち駒あり。' },
@@ -68,6 +69,7 @@ const GAME_INFO = {
   blokus: { icon: '🟦', desc: '角どうしをつなげてピースを置き、陣地を広げよう。2〜4人。' },
   cave: { icon: '🧗', desc: '力をためてジャンプし、全10層の洞窟を登って脱出する。氷・斜面・宙吊りのはしごに注意。1人でも、最大8人の同時レースでも。スマホ対応（横画面がおすすめ）。' },
   mahjong: { icon: '🀄', desc: 'リーチ麻雀（4人・赤ドラなし）。東風戦か半荘戦。足りない席は CPU を入れて遊べる。' },
+  sanma: { icon: '🀄', desc: '3人で遊ぶ麻雀（萬子の2〜8なし・北抜き・ツモ損）。東風戦か半荘戦。足りない席は CPU。' },
   babanuki: { icon: '🃏', desc: 'となりの人から1枚ずつ引いて、そろったら捨てる。最後にババ（ジョーカー）が残った人の負け。2〜6人・CPUあり。' },
   jijinuki: { icon: '👴', desc: 'ジョーカーなしのババ抜き。はじめに1枚だけ抜いておくので、どれがジジか最後まで分からない。2〜6人・CPUあり。' },
   eshiritori: { icon: '✏️', desc: '言葉は書かずに絵だけでしりとり。前の人の絵が何かを当てて、続きを描く。最後に答え合わせ。2〜8人。' },
@@ -316,7 +318,7 @@ function renderLobby() {
       // 長い名前は語の切れ目で折り返す（​ は改行してよい位置）
       const shortTitle = g.title.replace(/(ゴブレット|ワンナイト|ワード|＆)/, '$1​');
       head.append(h('span', 'card-icon', GAME_INFO[key].icon), h('h3', null, shortTitle),
-        h('span', 'card-players', multi ? (g.minPlayers === 1 ? `1〜${g.maxPlayers}人` : `${g.minPlayers}〜${g.maxPlayers}人`) : '2人'));
+        h('span', 'card-players', multi ? (g.minPlayers === g.maxPlayers ? `${g.maxPlayers}人` : `${g.minPlayers || 2}〜${g.maxPlayers}人`) : '2人'));
       card.append(head, h('p', 'muted', GAME_INFO[key].desc));
       groups[key === 'tanks' || key === 'cave' ? ACTION_GROUP : multi ? 1 : 0][1].append(card); // VSタンク・洞窟脱出ジャンプ（リアルタイム）はアクションへ
       let getOptions = () => ({});
@@ -4093,6 +4095,7 @@ const FX_RULES = {
     : /→ ウルフの勝ち/.test(e) ? ['🐺 ウルフの勝ち', 'bad'] : /→ 市民の勝ち/.test(e) ? ['市民の勝ち！', 'good'] : null),
   mahjong: (e) => (/リーチ！/.test(e) ? ['リーチ！', 'big'] : / ツモ /.test(e) ? ['🀄 ツモ！', 'big'] : / ロン（/.test(e) ? ['🀄 ロン！', 'big'] : /^流局/.test(e) ? ['流局', 'info']
     : / (ポン|チー|カン|暗槓|加槓)（/.test(e) ? [e.match(/(ポン|チー|カン|暗槓|加槓)/)[1], 'info'] : /^終局/.test(e) ? ['終局！', 'big'] : null),
+  sanma: (e) => (/ 北抜き$/.test(e) ? ['北抜き', 'info'] : FX_RULES.mahjong(e)),
   babanuki: (e) => (/あがり！/.test(e) ? [e.replace(/（.*$/, ' あがり！'), 'good'] : /の負け/.test(e) ? ['🃏 ' + e, 'big'] : /ペアで捨てた/.test(e) ? ['ペア！', 'info'] : null),
   jijinuki: (e) => (/あがり！/.test(e) ? [e.replace(/（.*$/, ' あがり！'), 'good'] : /の負け/.test(e) ? ['👴 ' + e, 'big'] : /ペアで捨てた/.test(e) ? ['ペア！', 'info'] : null),
   eshiritori: (e) => (/^答え合わせ/.test(e) ? ['✏️ 答え合わせ！', 'big'] : /時間切れ/.test(e) ? ['時間切れ！', 'bad'] : null),

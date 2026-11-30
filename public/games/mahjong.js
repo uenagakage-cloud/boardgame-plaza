@@ -4,9 +4,12 @@
 //   あがるには役が1つ以上いる。リーチ（門前・テンパイ・1000点以上・山が4枚以上）・ドラ（カンドラ・リーチなら裏ドラ）あり。
 //   ふりテン（自分の捨て牌の待ち・見逃したあと次に捨てるまで・リーチ後の見逃し）ではロンできない。
 //   山がなくなったら流局（ノーテン罰符3000点）。親があがるかテンパイなら連荘。誰かが0点未満になるか、最後の局が終わったら終了。
+// 3人麻雀（sanma.js から使う）: 萬子の2〜8を抜いた108枚・持ち点35000点・チーなし・北抜き（抜くとドラ1つ、代わりにリンシャン牌をツモる）・
+//   ツモはツモ損（2人からだけもらう）・ノーテン罰符は合計2000点・東風戦は東3局まで。
 // 入っていないもの: 赤ドラ・途中流局（九種九牌など）・ダブルリーチ・天和/地和・搶槓・喰い替えの禁止・包。
 // 牌: 0〜135 の番号。種類は番号÷4（0〜8 萬子、9〜17 筒子、18〜26 索子、27〜30 東南西北、31 白 32 發 33 中）。
 // 手: 自分の番 { discard: 牌, riichi?: true } / { tsumo: true } / { kan: 種類 }（暗槓・加槓）
+//     { kita: true } 北抜き（3人麻雀）
 //     鳴き待ち { ron: true } / { pon: true } / { kan: true }（大明槓）/ { chi: [牌, 牌] } / { pass: true }
 //     { next: true } 結果を見たあと次の局へ（ホスト）/ { resign: true }
 import { shuffle, pickOptions, optionText } from './util.js';
@@ -22,6 +25,8 @@ export const OPTIONS = [{ key: 'length', label: '長さ', values: ['east', 'sout
 export const normalizeOptions = (o) => pickOptions(o, OPTIONS);
 export const variantName = (o) => optionText(OPTIONS, normalizeOptions(o)).join('');
 export const START_POINTS = 25000;
+export const SANMA_POINTS = 35000;
+export const KITA = 30; // 北
 export const CLAIM_MS = 12000;  // 鳴き・ロンを選ぶ時間（すぎたらパス）
 export const RESULT_MS = 25000; // 局の結果を見せる時間
 export const WINDS = ['東', '南', '西', '北'];
@@ -39,7 +44,9 @@ const HONOR_NAME = ['東', '南', '西', '北', '白', '發', '中'];
 export const kindName = (k) => (k < 27 ? `${numOf(k)}${SUIT_NAME[Math.floor(k / 9)]}` : HONOR_NAME[k - 27]);
 export const tileName = (t) => kindName(kindOf(t));
 // ドラ表示牌の次の牌
-export function doraOf(k) {
+export function doraOf(k, sanma = false) {
+  if (sanma && k === 0) return 8;
+  if (sanma && k === 8) return 0;
   if (k < 27) return Math.floor(k / 9) * 9 + ((k % 9) + 1) % 9;
   if (k < 31) return 27 + ((k - 27 + 1) % 4);
   return 31 + ((k - 31 + 1) % 3);
@@ -231,11 +238,12 @@ export function evaluate(s, seat, tile, tsumo, rinshan = false) {
     let han = cand.yaku.reduce((a, [, n]) => a + n, 0);
     const dora = [];
     if (!yakumanN) {
-      const doraKinds = s.doraInd.slice(0, s.doraCount).map((t) => doraOf(kindOf(t)));
+      const doraKinds = s.doraInd.slice(0, s.doraCount).map((t) => doraOf(kindOf(t), s.sanma));
       const n = allKinds.filter((k) => doraKinds.includes(k)).length;
       if (n) dora.push(['ドラ', n]);
+      if (s.kita && s.kita[seat].length) dora.push(['抜きドラ（北）', s.kita[seat].length]);
       if (s.riichi[seat]) {
-        const ura = s.uraInd.slice(0, s.doraCount).map((t) => doraOf(kindOf(t)));
+        const ura = s.uraInd.slice(0, s.doraCount).map((t) => doraOf(kindOf(t), s.sanma));
         const u = allKinds.filter((k) => ura.includes(k)).length;
         if (u) dora.push(['裏ドラ', u]);
       }
@@ -329,14 +337,17 @@ function scoreNormal({ sets, pair, wait, menzen, tsumo, seatW, roundW, dragonOrW
 }
 
 // ---------- 局の進行 ----------
-export const seatWind = (s, p) => (p - s.dealer + 4) % 4;
-const others = (seat) => [1, 2, 3].map((d) => (seat + d) % 4);
+export const seatWind = (s, p) => (p - s.dealer + s.players) % s.players;
+const seatsOf = (s) => [...Array(s.players).keys()];
+const othersOf = (s, seat) => seatsOf(s).filter((p) => p !== seat).map((_, i) => (seat + i + 1) % s.players);
+const falses = (s) => Array(s.players).fill(false);
 const label = (p) => `P${p + 1}`;
 
 export function init(options, players = 4, rng) {
+  const n = players === 3 ? 3 : 4;
   const s = {
-    players: 4, options: normalizeOptions(options), points: Array(4).fill(START_POINTS),
-    wind: 0, dealer: 0, honba: 0, sticks: 0, handNo: 0, out: Array(4).fill(false),
+    players: n, sanma: n === 3, options: normalizeOptions(options), points: Array(n).fill(n === 3 ? SANMA_POINTS : START_POINTS),
+    wind: 0, dealer: 0, honba: 0, sticks: 0, handNo: 0, out: Array(n).fill(false),
     result: null, history: [], tickAt: null,
   };
   startHand(s, rng);
@@ -344,24 +355,26 @@ export function init(options, players = 4, rng) {
 }
 
 function startHand(s, rng) {
-  const wall = shuffle([...Array(136).keys()], rng);
+  // 3人麻雀は萬子の2〜8を使わない
+  const wall = shuffle([...Array(136).keys()].filter((t) => !s.sanma || kindOf(t) === 0 || kindOf(t) >= 8), rng);
   s.dead = wall.splice(0, 14); // 王牌
   s.doraInd = s.dead.slice(0, 5);
   s.uraInd = s.dead.slice(5, 10);
   s.rinshan = s.dead.slice(10, 14);
   s.doraCount = 1;
   s.kans = 0;
-  s.hands = [[], [], [], []];
-  for (let i = 0; i < 13; i++) for (let p = 0; p < 4; p++) s.hands[(s.dealer + p) % 4].push(wall.pop());
+  s.hands = seatsOf(s).map(() => []);
+  for (let i = 0; i < 13; i++) for (let p = 0; p < s.players; p++) s.hands[(s.dealer + p) % s.players].push(wall.pop());
   s.wall = wall;
   s.hands = s.hands.map((h) => h.sort((a, b) => a - b));
-  s.melds = [[], [], [], []];
-  s.rivers = [[], [], [], []];
-  s.discarded = [[], [], [], []]; // ふりテン用（鳴かれた牌も含む）
-  s.riichi = [false, false, false, false];
-  s.ippatsu = [false, false, false, false];
-  s.tempFuriten = [false, false, false, false];
-  s.riichiFuriten = [false, false, false, false];
+  s.melds = seatsOf(s).map(() => []);
+  s.rivers = seatsOf(s).map(() => []);
+  s.discarded = seatsOf(s).map(() => []); // ふりテン用（鳴かれた牌も含む）
+  s.kita = seatsOf(s).map(() => []); // 北抜き（3人麻雀）
+  s.riichi = falses(s);
+  s.ippatsu = falses(s);
+  s.tempFuriten = falses(s);
+  s.riichiFuriten = falses(s);
   s.pendingRiichi = -1;
   s.claim = null;
   s.handResult = null;
@@ -374,7 +387,7 @@ function startHand(s, rng) {
 }
 
 function drawTile(s, seat, rinshan = false) {
-  if (rinshan) { s.drawn = s.rinshan.pop(); s.wall.shift(); } else s.drawn = s.wall.pop();
+  if (rinshan) { s.drawn = s.rinshan.length ? s.rinshan.pop() : null; if (s.drawn == null) s.drawn = s.wall.shift(); else s.wall.shift(); } else s.drawn = s.wall.pop();
   s.afterKan = rinshan;
   s.hands[seat].push(s.drawn);
   s.turn = seat;
@@ -406,6 +419,10 @@ export function kanOptions(s, seat) {
   return out;
 }
 
+// 北抜き（3人麻雀）: 自分の番に北を持っていれば抜ける（リーチ中はツモった北だけ）
+export const canKita = (s, seat) => !!s.sanma && s.phase === 'play' && s.turn === seat && s.drawn != null && s.wall.length > 0
+  && (s.riichi[seat] ? kindOf(s.drawn) === KITA : s.hands[seat].some((t) => kindOf(t) === KITA));
+
 export const canTsumo = (s, seat) => s.phase === 'play' && s.turn === seat && s.drawn != null
   && isAgariShape(counts(s.hands[seat]), s.melds[seat].length) && !!evaluate(s, seat, s.drawn, true, s.afterKan);
 
@@ -419,7 +436,7 @@ function isFuriten(s, seat) {
 function claimChoices(s, from, tile) {
   const k = kindOf(tile);
   const out = {};
-  for (const p of others(from)) {
+  for (const p of othersOf(s, from)) {
     if (s.out[p]) continue;
     const c = counts(s.hands[p]);
     const ch = {};
@@ -429,7 +446,7 @@ function claimChoices(s, from, tile) {
     if (s.wall.length > 0 && !s.riichi[p]) {
       if (c[k] >= 2) ch.pon = true;
       if (c[k] >= 3 && s.kans < 4) ch.kan = true;
-      if (p === (from + 1) % 4 && k < 27) {
+      if (!s.sanma && p === (from + 1) % s.players && k < 27) {
         const n = k % 9, base = k - n;
         const chis = [];
         const pick = (kk) => s.hands[p].find((t) => kindOf(t) === kk);
@@ -463,6 +480,7 @@ export function viewFor(s, seat) {
     v.canTsumo = canTsumo(s, seat);
     v.riichiIds = s.drawn != null ? riichiDiscards(s, seat) : [];
     v.kanKinds = s.drawn != null ? kanOptions(s, seat) : [];
+    v.canKita = canKita(s, seat);
   }
   return v;
 }
@@ -479,7 +497,7 @@ export const scoreOf = (s, seat) => `${s.points[seat]}点`;
 const clone = (s) => ({
   ...s, points: s.points.slice(), out: s.out.slice(), wall: s.wall.slice(), dead: s.dead.slice(), rinshan: s.rinshan.slice(),
   hands: s.hands.map((h) => h.slice()), melds: s.melds.map((m) => m.map((x) => ({ ...x, tiles: x.tiles.slice() }))),
-  rivers: s.rivers.map((r) => r.map((x) => ({ ...x }))), discarded: s.discarded.map((d) => d.slice()),
+  rivers: s.rivers.map((r) => r.map((x) => ({ ...x }))), discarded: s.discarded.map((d) => d.slice()), kita: s.kita.map((k) => k.slice()),
   riichi: s.riichi.slice(), ippatsu: s.ippatsu.slice(), tempFuriten: s.tempFuriten.slice(), riichiFuriten: s.riichiFuriten.slice(),
   claim: s.claim && { ...s.claim, choices: { ...s.claim.choices }, resp: { ...s.claim.resp } }, history: s.history.slice(),
 });
@@ -496,14 +514,14 @@ function afterDiscard(ns, rng) {
   ns.claim = null;
   ns.tickAt = null;
   if (!ns.wall.length) { drawGame(ns); return; }
-  drawTile(ns, next % 4);
-  if (ns.out[next % 4]) autoDiscard(ns, next % 4, rng);
+  drawTile(ns, next % ns.players);
+  if (ns.out[next % ns.players]) autoDiscard(ns, next % ns.players, rng);
 }
 
 // 鳴き・ロンの答えがそろったら決める
 function resolveClaim(ns, rng) {
   const cl = ns.claim;
-  const order = others(cl.from);
+  const order = othersOf(ns, cl.from);
   // 見逃し: ロンできたのにしなかった人はふりテン
   for (const p of order) {
     if (cl.choices[p] && cl.choices[p].ron && cl.resp[p] !== 'ron') {
@@ -521,7 +539,7 @@ function resolveClaim(ns, rng) {
   if (big == null && chi == null) { afterDiscard(ns, rng); return; }
   // 鳴いた: 供託を払い、一発は消える
   if (ns.pendingRiichi >= 0) { ns.points[ns.pendingRiichi] -= 1000; ns.sticks += 1; ns.pendingRiichi = -1; }
-  ns.ippatsu = [false, false, false, false];
+  ns.ippatsu = falses(ns);
   const k = kindOf(cl.tile);
   const river = ns.rivers[cl.from];
   river[river.length - 1].taken = true;
@@ -550,7 +568,7 @@ function pay(ns, deltas) { deltas.forEach((d, i) => { ns.points[i] += d; }); }
 
 // あがり。from は放銃した人（ツモなら -1）
 function win(ns, winners, from, tile) {
-  const deltas = [0, 0, 0, 0];
+  const deltas = Array(ns.players).fill(0);
   const wins = [];
   winners.forEach((p, i) => {
     const tsumo = from < 0;
@@ -559,7 +577,7 @@ function win(ns, winners, from, tile) {
     const honba = i === 0 ? ns.honba : 0;
     let total = 0;
     if (tsumo) {
-      for (const q of others(p)) {
+      for (const q of othersOf(ns, p)) {
         const n = (dealer || q === ns.dealer ? up100(r.base * 2) : up100(r.base)) + honba * 100;
         deltas[q] -= n; total += n;
       }
@@ -580,12 +598,14 @@ function win(ns, winners, from, tile) {
 
 // 流局（山がなくなった）
 function drawGame(ns) {
-  const tenpai = [0, 1, 2, 3].filter((p) => !ns.out[p] && shanten(counts(ns.hands[p]), ns.melds[p].length) === 0);
-  const deltas = [0, 0, 0, 0];
-  if (tenpai.length && tenpai.length < 4) {
-    const noten = [0, 1, 2, 3].filter((p) => !tenpai.includes(p));
-    for (const p of tenpai) deltas[p] += 3000 / tenpai.length;
-    for (const p of noten) deltas[p] -= 3000 / noten.length;
+  const tenpai = seatsOf(ns).filter((p) => !ns.out[p] && shanten(counts(ns.hands[p]), ns.melds[p].length) === 0);
+  const deltas = Array(ns.players).fill(0);
+  // ノーテン罰符: 4人は合計3000点、3人は合計2000点
+  const total = ns.sanma ? 2000 : 3000;
+  if (tenpai.length && tenpai.length < ns.players) {
+    const noten = seatsOf(ns).filter((p) => !tenpai.includes(p));
+    for (const p of tenpai) deltas[p] += total / tenpai.length;
+    for (const p of noten) deltas[p] -= total / noten.length;
   }
   pay(ns, deltas);
   ns.history.push(`流局（テンパイ：${tenpai.length ? tenpai.map(label).join('・') : 'なし'}）`);
@@ -605,7 +625,7 @@ function isOver(ns) {
   if (ns.points.some((p) => p < 0)) return true;
   if (ns.nextHand.renchan) return false;
   const lastWind = ns.options.length === 'south' ? 1 : 0;
-  return ns.wind === lastWind && ns.dealer === 3;
+  return ns.wind === lastWind && ns.dealer === ns.players - 1;
 }
 
 function nextHand(ns, rng) {
@@ -614,7 +634,7 @@ function nextHand(ns, rng) {
   if (renchan) ns.honba += 1;
   else {
     ns.honba = drawn ? ns.honba + 1 : 0;
-    ns.dealer = (ns.dealer + 1) % 4;
+    ns.dealer = (ns.dealer + 1) % ns.players;
     if (ns.dealer === 0) ns.wind += 1;
   }
   ns.nextHand = null;
@@ -624,7 +644,7 @@ function nextHand(ns, rng) {
 function finish(ns) {
   ns.phase = 'end';
   ns.tickAt = null;
-  const order = [0, 1, 2, 3].sort((a, b) => ns.points[b] - ns.points[a] || a - b);
+  const order = seatsOf(ns).sort((a, b) => ns.points[b] - ns.points[a] || a - b);
   ns.ranking = order;
   ns.history.push(`終局：${order.map((p, i) => `${i + 1}位 ${label(p)} ${ns.points[p]}点`).join('　')}`);
   ns.result = { winner: order[0], reason: `${ns.points[order[0]]}点でトップ` };
@@ -683,6 +703,16 @@ export function applyMove(s, mv, seat, rng, ctx = {}) {
     win(ns, [seat], -1, s.drawn);
     return ns;
   }
+  if (mv.kita) {
+    if (!canKita(s, seat)) throw new Error('今は北を抜けません');
+    const t = s.drawn != null && kindOf(s.drawn) === KITA ? s.drawn : ns.hands[seat].find((x) => kindOf(x) === KITA);
+    ns.hands[seat] = ns.hands[seat].filter((x) => x !== t);
+    ns.kita[seat].push(t);
+    ns.history.push(`${label(seat)} 北抜き`);
+    ns.drawn = null;
+    drawTile(ns, seat, true);
+    return ns;
+  }
   if (mv.kan != null) {
     const k = Number(mv.kan);
     if (s.drawn == null || !kanOptions(s, seat).includes(k)) throw new Error('そのカンはできません');
@@ -700,7 +730,7 @@ export function applyMove(s, mv, seat, rng, ctx = {}) {
     }
     ns.kans++;
     ns.doraCount++;
-    ns.ippatsu = [false, false, false, false];
+    ns.ippatsu = falses(ns);
     ns.drawn = null;
     drawTile(ns, seat, true);
     return ns;
@@ -794,6 +824,7 @@ export function aiMove(s, seat) {
   }
   if (s.phase !== 'play' || s.turn !== seat) return null;
   if (canTsumo(s, seat)) return { tsumo: true };
+  if (canKita(s, seat)) return { kita: true };
   if (s.riichi[seat]) return { discard: s.drawn };
   const best = suggestDiscard(s.hands[seat], s.melds[seat].length);
   const riichi = riichiDiscards(s, seat);
