@@ -957,7 +957,9 @@ export function asobiRenderers(api) {
     e.style.setProperty('--m', color);
     e.append(h('span', 'hf-month', koikoi.MONTHS[c.month - 1]), h('span', 'hf-icon', SPECIAL[id] || icon));
     if (c.type === 'tan') e.append(h('span', 'hf-ribbon'));
-    e.append(h('span', 'hf-type', { hikari: '光', tane: '種', tan: '短', kasu: '' }[c.type]));
+    // 短冊は色も文字で出す（赤短・青短・短冊）
+    const tanName = c.tan === 'aka' ? ['赤短', 'aka'] : c.tan === 'ao' ? ['青短', 'ao'] : ['短冊', 'plain'];
+    e.append(c.type === 'tan' ? h('span', 'hf-type ' + tanName[1], tanName[0]) : h('span', 'hf-type', { hikari: '光', tane: '種', kasu: '' }[c.type]));
     e.title = c.name;
     return e;
   }

@@ -267,9 +267,13 @@
 .hf-month { font-size: .62rem; font-weight: 800; color: var(--m); }
 .hf-icon { font-size: 1.5rem; line-height: 1; position: relative; z-index: 1; }
 .hf-type { font-size: .6rem; font-weight: 900; color: #c92a2a; min-height: .7rem; position: relative; z-index: 1; }
-.hf-ribbon { position: absolute; left: 5px; right: 5px; top: 64%; height: 7px; background: #999; transform: rotate(-12deg); }
+/* 短冊: 太い帯に白いふち。赤短は赤・青短は青・ふつうの短冊は紫 */
+.hf-ribbon { position: absolute; left: 3px; right: 3px; top: 58%; height: 11px; background: #8e6fb5; transform: rotate(-12deg); border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
 .hf-card.tan-aka .hf-ribbon { background: #e03131; }
 .hf-card.tan-ao .hf-ribbon { background: #1c7ed6; }
+.hf-card.small .hf-ribbon { height: 8px; border-width: 1.5px; }
+.hf-card.mini .hf-ribbon { height: 6px; border-width: 1px; left: 1px; right: 1px; }
+.hf-type.aka { color: #e03131; } .hf-type.ao { color: #1c7ed6; } .hf-type.plain { color: #6a4c93; }
 .hf-card.small { width: 30px; height: 46px; }
 .hf-card.small .hf-icon { font-size: 1rem; }
 .hf-card.mini { width: 22px; height: 34px; padding: 1px; }
