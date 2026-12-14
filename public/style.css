@@ -1550,3 +1550,21 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .mj-tag.rec { background: #3a9be0; }
 .mj-tag.safe { background: #2a9d5c; }
 .mj-hand:not(.small) { padding-bottom: 14px; }
+/* 麻雀: 今狙うといい役 */
+.mj-targets { display: grid; gap: 6px; margin-top: 4px; border-top: 1px dashed #8cc4f0; padding-top: 6px; }
+.mj-assist-sub { font-weight: 900; font-size: .9rem; }
+.mj-target { background: #fff; border-radius: 8px; padding: 6px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.mj-target > .small { flex-basis: 100%; }
+.mj-han { font-size: .75rem; font-weight: 900; background: #c92a2a; color: #fff; border-radius: 99px; padding: 0 7px; }
+.mj-need { font-size: .75rem; font-weight: 800; color: #6a4a00; }
+.mj-need.ok { color: #1f7a4b; }
+.mj-missing { flex-basis: 100%; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+/* 麻雀: 役一覧 */
+.mj-modal { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .45); display: flex; justify-content: center; align-items: flex-start; padding: 16px; overflow-y: auto; }
+.mj-yakulist { width: min(100%, 640px); background: var(--surface); color: var(--text); border-radius: 14px; padding: 14px; display: grid; gap: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.mj-yakulist-head { display: flex; justify-content: space-between; align-items: center; font-size: 1.1rem; }
+.mj-yakulist p { margin: 0; }
+.mj-yaku-group { font-weight: 900; background: #2e6b4a; color: #fff; border-radius: 8px; padding: 2px 10px; margin-top: 6px; }
+.mj-yaku-row { display: grid; gap: 3px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.mj-yaku-top { display: flex; align-items: center; gap: 8px; }
+.mj-yaku-ex { display: flex; flex-wrap: wrap; gap: 1px; }

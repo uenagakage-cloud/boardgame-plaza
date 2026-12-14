@@ -93,42 +93,185 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
         if (ws.some((k) => (s.discarded[me] || []).includes(k))) add('warn', 'ふりテン（自分の捨て牌に待ちの牌がある）なので、ロンはできません。ツモならあがれます');
       } else add('info', `あと${sh}枚そろうとテンパイ`);
     }
-    // 狙える役
+    // 今狙うといい役
+    const targets = yakuTargets(s, me);
+    const noYaku = !menzen && !targets.some((t) => t.need === 0);
+    if (noYaku) add('warn', '鳴いているのに、まだ役がありません。下の役を作らないと、あがれません');
+    return { lines, rec, safe, targets };
+  }
+
+  // 今の手から、作りやすくて高い役を探す。need: あと何枚（入れかえる牌の数のめやす）、missing: 足りない牌の種類
+  function yakuTargets(s, me) {
+    const hand = s.hands[me] || [];
+    const melds = s.melds[me];
+    const menzen = melds.every((m) => m.type === 'ankan');
     const c = mj.counts(hand);
-    const allK = [...hand.map(mj.kindOf), ...melds.flatMap((m) => m.tiles.map(mj.kindOf))];
-    const yakuK = [...new Set([31, 32, 33, seatW, roundW])];
-    const have3 = yakuK.filter((k) => c[k] >= 3 || melds.some((m) => m.type !== 'chi' && mj.kindOf(m.tiles[0]) === k));
-    const pairs2 = yakuK.filter((k) => c[k] === 2 && !have3.includes(k));
-    if (have3.length) add('tip', `${have3.map(mj.kindName).join('・')} が3枚あるので、役（役牌）はもうOK`);
-    else if (pairs2.length) add('tip', `${pairs2.map(mj.kindName).join('・')} が2枚：もう1枚（ポンでもOK）で役牌の役がつく`);
-    const yao = allK.filter(isYaochu).length;
-    const meldYao = melds.some((m) => m.tiles.some((t) => isYaochu(mj.kindOf(t))));
-    let tanyao = false;
-    if (!meldYao && yao === 0) { tanyao = true; add('tip', '1・9・字牌がない形：このままなら断么九（タンヤオ）で役がつく。鳴いてもOK'); }
-    else if (!meldYao && yao <= 3) { tanyao = true; add('tip', `断么九（タンヤオ）を狙える：1・9・字牌（${yao}枚）を先に捨てよう`); }
-    const bySuit = [0, 1, 2].map((su) => allK.filter((k) => k < 27 && Math.floor(k / 9) === su).length);
-    const honors = allK.filter((k) => k >= 27).length;
-    const top = bySuit.indexOf(Math.max(...bySuit));
-    const otherSuits = allK.length - bySuit[top] - honors;
-    let itsu = false;
-    if (otherSuits <= 3 && bySuit[top] >= 7) {
-      itsu = true;
-      add('tip', honors === 0 && otherSuits <= 2
-        ? `${SUIT_LONG[top]}が多い：${SUIT_LONG[top]}だけで集めると清一色（6翻）！ ほかの牌（${otherSuits}枚）を捨てよう`
-        : `${SUIT_LONG[top]}と字牌を集めて混一色（3翻）を狙える：ほかの色の牌（${otherSuits}枚）を捨てよう`);
+    const meldK = melds.map((m) => m.tiles.map(mj.kindOf));
+    const allK = [...hand.map(mj.kindOf), ...meldK.flat()];
+    const seatW = 27 + mj.seatWind(s, me), roundW = 27 + s.wind;
+    const out = [];
+    const push = (name, han, need, how, missing = []) => out.push({ name, han, need, how, missing });
+    const op = (closed) => (menzen ? closed : closed - 1);
+    // 役牌
+    for (const k of [...new Set([31, 32, 33, seatW, roundW])]) {
+      const has3 = c[k] >= 3 || meldK.some((ks) => ks.length >= 3 && ks.every((x) => x === k));
+      const nm = mj.kindName(k);
+      if (has3) push(`役牌（${nm}）`, 1, 0, `${nm}が3枚そろっているので、役はOK`);
+      else if (c[k] === 2) push(`役牌（${nm}）`, 1, 1, `${nm}をもう1枚（ポンでもOK）`, [k]);
     }
-    const pairCount = c.filter((n) => n >= 2).length;
-    if (menzen && mc === 0 && pairCount >= 5) add('tip', `同じ牌2枚の組が${pairCount}組：七対子（2枚ずつ×7組）も狙える`);
-    if (!have3.length && menzen && !s.riichi[me]) add('tip', 'まだ鳴いていないので、テンパイしたらリーチすれば役がつく');
-    if (!menzen && !have3.length && !tanyao && !itsu) add('warn', '鳴いているのに役がありません。役牌・断么九・混一色などを作らないと、あがれません');
-    return { lines, rec, safe };
+    // 断么九
+    if (!meldK.flat().some(isYaochu)) {
+      const yao = hand.filter((t) => isYaochu(mj.kindOf(t))).length;
+      push('断么九（タンヤオ）', 1, yao, yao ? `1・9・字牌（あと${yao}枚）を捨てる。鳴いてもOK` : '1・9・字牌がない。このままでOK（鳴いてもOK）');
+    }
+    // 混一色・清一色
+    const meldSuits = new Set(meldK.flat().filter((k) => k < 27).map((k) => Math.floor(k / 9)));
+    for (let su = 0; su < 3; su++) {
+      if ([...meldSuits].some((x) => x !== su)) continue;
+      const other = allK.filter((k) => k < 27 && Math.floor(k / 9) !== su).length;
+      const honors = allK.filter((k) => k >= 27).length;
+      const mine = allK.filter((k) => k < 27 && Math.floor(k / 9) === su).length;
+      if (mine < 5) continue;
+      const nm = SUIT_LONG[su];
+      if (!meldK.flat().some((k) => k >= 27)) push('清一色', op(6), other + honors, `${nm}だけにする（ほかの牌 あと${other + honors}枚を捨てる）`);
+      push('混一色', op(3), other, `${nm}と字牌だけにする（ほかの色 あと${other}枚を捨てる）`);
+    }
+    // 三色同順・一気通貫（順子が作れるかを数える）
+    const chiK = meldK.filter((ks) => ks.length === 3 && ks[0] !== ks[1]).flat();
+    const pool = mj.counts([]);
+    for (const k of [...hand.map(mj.kindOf), ...chiK]) pool[k]++;
+    const missingOf = (need) => { const p = pool.slice(); const miss = []; for (const k of need) { if (p[k] > 0) p[k]--; else miss.push(k); } return miss; };
+    if (!meldK.some((ks) => ks[0] === ks[1])) {
+      let best = null;
+      for (let n = 0; n < 7; n++) {
+        const miss = missingOf([0, 1, 2].flatMap((su) => [su * 9 + n, su * 9 + n + 1, su * 9 + n + 2]));
+        if (!best || miss.length < best.miss.length) best = { n, miss };
+      }
+      if (best && best.miss.length <= 4) push('三色同順', op(2), best.miss.length, `萬子・筒子・索子で同じ ${best.n + 1}${best.n + 2}${best.n + 3} をそろえる`, best.miss);
+      let bi = null;
+      for (let su = 0; su < 3; su++) {
+        const miss = missingOf([...Array(9).keys()].map((i) => su * 9 + i));
+        if (!bi || miss.length < bi.miss.length) bi = { su, miss };
+      }
+      if (bi && bi.miss.length <= 4) push('一気通貫', op(2), bi.miss.length, `${SUIT_LONG[bi.su]}で 123・456・789 をそろえる`, bi.miss);
+    }
+    // 七対子（鳴いていないとき）
+    if (menzen && !melds.length) {
+      const pairs = c.filter((n) => n >= 2).length;
+      if (pairs >= 4) push('七対子', 2, 6 - pairs + Math.max(0, 7 - c.filter((n) => n > 0).length), `同じ牌2枚の組を7つ（今${pairs}組）`);
+    }
+    // 対々和（鳴きがポン・カンだけのとき）
+    if (meldK.every((ks) => ks[0] === ks[1])) {
+      const trip = c.filter((n) => n >= 3).length + meldK.length;
+      const pairs = c.filter((n) => n === 2).length;
+      if (trip + pairs >= 4) push('対々和', 2, (4 - trip) + Math.max(0, 5 - trip - pairs), `同じ牌3枚の組を4つ（今${trip}組・2枚の組${pairs}つ）。ポンしてもOK`);
+    }
+    // リーチ（鳴いていなければ、テンパイすれば役になる）
+    if (menzen && !s.riichi[me]) {
+      const sh = mj.shanten(c, melds.length);
+      const after = hand.length % 3 === 2 ? Math.max(0, sh) : sh;
+      push('リーチ', 1, Math.max(0, after), 'テンパイしたら「リーチ」で役になる（鳴かないこと）');
+    } else if (s.riichi[me]) push('リーチ', 1, 0, 'リーチしているので、役はOK');
+    // 近い順（同じくらいなら高い役）
+    out.sort((a, b) => (a.need - a.han * 0.7) - (b.need - b.han * 0.7) || b.han - a.han);
+    return out.filter((t) => t.need <= 5).slice(0, 3);
   }
   function assistPanel(info) {
     const box = h('div', 'mj-assist');
     box.append(h('div', 'mj-assist-title', '🔰 アシスト'));
     if (!info.lines.length) box.append(h('div', 'muted small', 'ほかの人の番です'));
     for (const l of info.lines) box.append(h('div', 'mj-hint ' + l.tone, l.text));
+    if (info.targets && info.targets.length) {
+      const t = h('div', 'mj-targets');
+      t.append(h('div', 'mj-assist-sub', '🎯 今狙うといい役'));
+      for (const x of info.targets) {
+        const row = h('div', 'mj-target');
+        row.append(h('b', null, x.name), h('span', 'mj-han', `${x.han}翻`), h('span', 'mj-need' + (x.need ? '' : ' ok'), x.need ? `あと${x.need}枚` : 'できている'));
+        row.append(h('div', 'small', x.how));
+        if (x.missing.length) {
+          const m = h('div', 'mj-missing');
+          m.append(h('span', 'muted small', '足りない牌：'), ...x.missing.slice(0, 6).map((k) => kindTile(k, 'small')));
+          row.append(m);
+        }
+        t.append(row);
+      }
+      box.append(t);
+    }
     return box;
+  }
+
+  // ---------- 役一覧 ----------
+  // [名前, 翻（門前）, 鳴いたときの翻（null は門前だけ）, 説明, 例]
+  const YAKU_LIST = [
+    ['1翻', [
+      ['リーチ', 1, null, '鳴かずにテンパイして「リーチ」と言う（1000点を出す）。ほかに役がなくてもあがれる', ''],
+      ['門前清自摸和', 1, null, '鳴かずにツモであがる', ''],
+      ['役牌', 1, 1, '白・發・中、自分の風（自風）、場の風（場風）を3枚そろえる', '555z123m456p789s22p'],
+      ['断么九（タンヤオ）', 1, 1, '2〜8の数字だけで作る（1・9・字牌を使わない）', '234m567p345s666s88p'],
+      ['平和（ピンフ）', 1, null, '4つとも順子（123のような並び）、頭は役牌以外、待ちは両面', '234m456p678s345s99p'],
+      ['一盃口', 1, null, '同じ順子を2つ（鳴かずに）', '112233m456p789s55s'],
+      ['一発', 1, null, 'リーチしてから1周以内にあがる', ''],
+      ['海底摸月・河底撈魚', 1, 1, '最後の1枚でツモ、または最後の捨て牌でロン', ''],
+      ['嶺上開花', 1, 1, 'カン（3人麻雀は北抜きも）のあとにツモった牌であがる', ''],
+    ]],
+    ['2翻', [
+      ['七対子', 2, null, '同じ牌2枚の組を7つ（25符）', '1199m2266p3377s11z'],
+      ['三色同順', 2, 1, '萬子・筒子・索子で同じ数の順子', '123m123p123s789s55p'],
+      ['一気通貫', 2, 1, '同じ色で 123・456・789', '123456789m234p55s'],
+      ['混全帯么九（チャンタ）', 2, 1, 'すべての組と頭に1・9・字牌が入る', '123m789p999s111z22z'],
+      ['対々和', 2, 2, '4つとも刻子（同じ牌3枚）', '222m555p888s777z33z'],
+      ['三暗刻', 2, 2, '鳴かずに作った刻子が3つ', '222m555p888s345s11z'],
+      ['三色同刻', 2, 2, '萬子・筒子・索子で同じ数の刻子', '777m777p777s234s55z'],
+      ['小三元', 2, 2, '白・發・中のうち2つが刻子、1つが頭', '555666z77z123m456p'],
+      ['混老頭', 2, 2, '1・9・字牌だけで作る', '111m999p111s777z22z'],
+      ['三槓子', 2, 2, 'カンを3つ', ''],
+    ]],
+    ['3翻〜6翻', [
+      ['混一色（ホンイツ）', 3, 2, '1つの色と字牌だけで作る', '123456m789m555z11z'],
+      ['純全帯么九（ジュンチャン）', 3, 2, 'すべての組と頭に1・9が入る（字牌なし）', '123m789m123p999s11p'],
+      ['二盃口', 3, null, '一盃口を2つ', '112233m556677p99s'],
+      ['清一色（チンイツ）', 6, 5, '1つの色だけで作る', '123345678m789m99m'],
+    ]],
+    ['役満（すごく高い）', [
+      ['国士無双', 13, null, '1・9・字牌13種類を1枚ずつ＋どれか1枚', '19m19p19s1234567z1m'],
+      ['四暗刻', 13, null, '鳴かずに作った刻子が4つ', '111m555p999s777z22z'],
+      ['大三元', 13, 13, '白・發・中をすべて刻子', '555666777z123m11p'],
+      ['字一色', 13, 13, '字牌だけで作る', '111222333555z77z'],
+      ['緑一色', 13, 13, '2・3・4・6・8索と發だけで作る', '223344s666s888s66z'],
+      ['清老頭', 13, 13, '1と9だけで作る', '111m999m111p999p11s'],
+      ['小四喜・大四喜', 13, 13, '東南西北のうち3つが刻子＋1つが頭（大四喜は4つとも刻子・ダブル役満）', '111222333z44z123m'],
+      ['九蓮宝燈', 13, null, '1つの色で 1112345678999＋どれか1枚', '1112345678999m5m'],
+      ['四槓子', 13, 13, 'カンを4つ', ''],
+    ]],
+  ];
+  const specKinds = (spec) => {
+    const out = [];
+    for (const [, nums, su] of spec.matchAll(/(\d+)([mpsz])/g)) for (const d of nums) out.push(su === 'z' ? 26 + Number(d) : 'mps'.indexOf(su) * 9 + Number(d) - 1);
+    return out;
+  };
+  function openYakuList() {
+    const modal = h('div', 'mj-modal');
+    const box = h('div', 'mj-yakulist');
+    const head = h('div', 'mj-yakulist-head');
+    const close = hk(h('button', 'btn small', 'とじる'), 'escape');
+    head.append(h('b', null, '📖 役の一覧'), close);
+    box.append(head, h('p', 'muted small', 'あがるには役が1つ以上いる（ドラは役ではない）。「鳴き」は鳴いたときの翻数（— は鳴くとつかない）。'));
+    for (const [group, list] of YAKU_LIST) {
+      box.append(h('div', 'mj-yaku-group', group));
+      for (const [name, han, open, desc, ex] of list) {
+        const row = h('div', 'mj-yaku-row');
+        const top = h('div', 'mj-yaku-top');
+        top.append(h('b', null, name), h('span', 'mj-han', han >= 13 ? '役満' : `${han}翻`), h('span', 'muted small', open == null ? '鳴き —' : han >= 13 ? '' : `鳴き ${open}翻`));
+        row.append(top, h('div', 'small', desc));
+        if (ex) { const t = h('div', 'mj-yaku-ex'); specKinds(ex).forEach((k) => t.append(kindTile(k, 'small'))); row.append(t); }
+        box.append(row);
+      }
+    }
+    modal.append(box);
+    const done = () => modal.remove();
+    close.onclick = done;
+    modal.onclick = (e) => { if (e.target === modal) done(); };
+    document.body.append(modal);
   }
 
   function meldsView(ms) {
@@ -210,6 +353,9 @@ export function mahjongRenderer({ h, hk, sendMove, now, render }) {
     const dora = h('span', 'mj-dora');
     dora.append(h('span', 'muted small', 'ドラ表示牌'), ...s.doraInd.map((t) => tile(t, 'small')));
     info.append(dora);
+    const yl = hk(h('button', 'btn small', '📖 役一覧'), 'y');
+    yl.onclick = openYakuList;
+    info.append(yl);
     if (me >= 0) {
       const sw = hk(h('button', 'btn small mj-assist-btn' + (assistOn ? ' primary' : ''), `🔰 アシスト ${assistOn ? 'ON' : 'OFF'}`), 'h');
       sw.title = '初心者向けのヒント（おすすめの捨て牌・狙える役など）を出す／出さない';
